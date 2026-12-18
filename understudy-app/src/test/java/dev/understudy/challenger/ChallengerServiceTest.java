@@ -15,6 +15,7 @@ import dev.understudy.domain.TaskRef;
 import dev.understudy.learning.DecisionTree.Verdict;
 import dev.understudy.support.Fixtures;
 import dev.understudy.support.TestDatabase;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
@@ -27,8 +28,13 @@ class ChallengerServiceTest {
   private final TestDatabase database = new TestDatabase();
   private final ObservationRepository observations = new ObservationRepository(database.jdbc(), database.json());
   private final PredictionRepository predictions = new PredictionRepository(database.jdbc(), database.json());
+  private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
   private final ChallengerService challengers = new ChallengerService(
-      new ChallengerRepository(database.jdbc(), database.json()), predictions, observations, Fixtures.properties());
+      new ChallengerRepository(database.jdbc(), database.json()),
+      predictions,
+      observations,
+      Fixtures.properties(),
+      Fixtures.metrics(registry));
 
   @AfterEach
   void close() {
@@ -48,6 +54,8 @@ class ChallengerServiceTest {
     assertThat(trained.tree().predict(Map.of("claimAmount", 300, "claimType", "GLASS")))
         .get().extracting(Verdict::label).isEqualTo(APPROVE);
     assertThat(challengers.current(TASK)).contains(trained);
+    assertThat(registry.get("understudy.challengers.trained").tags("process", "claim-triage", "element", "triage-claim")
+        .counter().count()).isEqualTo(1);
   }
 
   @Test
@@ -102,6 +110,7 @@ class ChallengerServiceTest {
 
     assertThat(graduated.status()).isEqualTo(ChallengerStatus.GRADUATED);
     assertThat(graduated.statusReason()).isEqualTo("confident agreement 100.0% over 10 shadow decisions");
+    assertThat(registry.get("understudy.graduations").counter().count()).as("only the successful graduation").isEqualTo(1);
     assertThat(challengers.readiness(graduated).blockers())
         .containsExactly("challenger is GRADUATED; only SHADOW or DEMOTED challengers can graduate");
     assertThatThrownBy(() -> challengers.train(TASK))

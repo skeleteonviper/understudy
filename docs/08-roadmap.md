@@ -4,10 +4,6 @@ Understudy v0.1 covers the full loop for one kind of model (decision trees) on S
 
 ## Near term
 
-### Metrics via Micrometer
-
-Expose counters and gauges through Spring Boot Actuator and Micrometer: events captured, capture failures (fail-open count), predictions and abstentions, agreement per task, routes per task (auto and human), demotions. This lets operations teams alert on Understudy with Prometheus or similar, instead of reading logs.
-
 ### Evidence pack export for audits
 
 Today the evidence is `GRADUATION.md` plus the database. An evidence pack would export, per graduation: the report, the rules, the backtest, the full list of shadow predictions with outcomes (allow-listed fields only), every disagreement, the routing audit trail and every status change with its reason. One archive that a risk or compliance team can file.

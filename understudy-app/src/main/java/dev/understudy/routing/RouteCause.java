@@ -1,0 +1,28 @@
+package dev.understudy.routing;
+
+/**
+ * Which safeguard decided where a case went, in the order {@link RoutingService} checks them. Only
+ * {@link #CONFIDENT} automates a case; every other cause sends it to a person.
+ */
+public enum RouteCause {
+  NO_CHALLENGER(Route.HUMAN),
+  /** The process was generated from another challenger version than the current one. */
+  STALE_PROCESS(Route.HUMAN),
+  /** The challenger is demoted or retired: the kill switch. */
+  NOT_GRADUATED(Route.HUMAN),
+  NO_RESULT(Route.HUMAN),
+  ABSTAINED(Route.HUMAN),
+  LOW_CONFIDENCE(Route.HUMAN),
+  AUDIT_SAMPLE(Route.HUMAN),
+  CONFIDENT(Route.AUTO);
+
+  private final Route route;
+
+  RouteCause(Route route) {
+    this.route = route;
+  }
+
+  public Route route() {
+    return route;
+  }
+}

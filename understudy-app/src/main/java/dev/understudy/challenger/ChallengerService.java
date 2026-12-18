@@ -12,6 +12,7 @@ import dev.understudy.learning.Backtest;
 import dev.understudy.learning.DecisionTree;
 import dev.understudy.learning.DecisionTreeLearner;
 import dev.understudy.learning.Example;
+import dev.understudy.metrics.UnderstudyMetrics;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -37,16 +38,19 @@ public class ChallengerService {
   private final PredictionRepository predictions;
   private final ObservationRepository observations;
   private final UnderstudyProperties properties;
+  private final UnderstudyMetrics metrics;
 
   public ChallengerService(
       ChallengerRepository challengers,
       PredictionRepository predictions,
       ObservationRepository observations,
-      UnderstudyProperties properties) {
+      UnderstudyProperties properties,
+      UnderstudyMetrics metrics) {
     this.challengers = challengers;
     this.predictions = predictions;
     this.observations = observations;
     this.properties = properties;
+    this.metrics = metrics;
   }
 
   /** The task's challenger that is not retired, if one was ever trained. */
@@ -92,6 +96,7 @@ public class ChallengerService {
     int version = challengers.nextVersion(task);
     previous.ifPresent(old -> challengers.updateStatus(old, ChallengerStatus.RETIRED, "replaced by v" + version));
     Challenger trained = challengers.insert(task, version, tree, backtest);
+    metrics.trained(task);
     log.info(
         "Trained challenger v{} of {} on {} decisions: {} rules over {}; backtest on the newest {}: agreement {},"
             + " confident coverage {}, confident agreement {}",
@@ -157,6 +162,7 @@ public class ChallengerService {
     AgreementStats live = liveStats(challenger);
     Challenger graduated = challengers.updateStatus(challenger, ChallengerStatus.GRADUATED,
         "confident agreement %s over %d shadow decisions".formatted(percent(live.confidentAgreement()), live.confident()));
+    metrics.graduated(graduated.task());
     log.info("Graduated challenger v{} of {}: {}", graduated.version(), graduated.task(), graduated.statusReason());
     return graduated;
   }
