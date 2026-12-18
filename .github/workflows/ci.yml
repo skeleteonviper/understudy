@@ -40,6 +40,32 @@ jobs:
           path: '**/target/surefire-reports/'
           retention-days: 7
 
+  postgres:
+    name: Test on PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      # Same tests, but every repository test uses a real PostgreSQL started with Testcontainers
+      # instead of H2, so SQL that only H2 accepts cannot reach production.
+      - name: Build and test on PostgreSQL
+        run: mvn --batch-mode --no-transfer-progress verify -Dunderstudy.test.database=postgres
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports-postgres
+          path: '**/target/surefire-reports/'
+          retention-days: 7
+
   docker:
     name: Docker image
     runs-on: ubuntu-latest
