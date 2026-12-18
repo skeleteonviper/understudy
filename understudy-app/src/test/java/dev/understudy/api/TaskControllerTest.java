@@ -151,13 +151,22 @@ class TaskControllerTest {
   }
 
   @Test
-  void dashboardIsPublicAndOnlyRunsItsOwnScripts() throws Exception {
-    mvc.perform(get("/index.html"))
+  void dashboardAsksTheBrowserToSignIn() throws Exception {
+    for (String file : List.of("/", "/index.html", "/app.js", "/app.css")) {
+      mvc.perform(get(file))
+          .andExpect(status().isUnauthorized())
+          .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, containsString("Basic")));
+    }
+  }
+
+  @Test
+  void dashboardOnlyRunsItsOwnScripts() throws Exception {
+    authorized(get("/index.html"))
         .andExpect(status().isOk())
         .andExpect(content().string(containsString("app.js")))
         .andExpect(header().string("Content-Security-Policy", containsString("default-src 'self'")));
-    mvc.perform(get("/app.js")).andExpect(status().isOk());
-    mvc.perform(get("/app.css")).andExpect(status().isOk());
+    authorized(get("/app.js")).andExpect(status().isOk());
+    authorized(get("/app.css")).andExpect(status().isOk());
   }
 
   @Test

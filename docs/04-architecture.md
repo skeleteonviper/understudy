@@ -374,7 +374,7 @@ Routing rows are not deduplicated: if a route job is retried after Understudy re
 - **Allow-list.** The capture worker asks Zeebe only for the variables named in policies (`inputs` and `outcome`). With no policy configured it requests a single name no process defines, because an empty fetch list would mean "all variables". The route worker fetches only `understudyResult`.
 - **What is stored for tasks without a policy:** task reference, keys, status, timestamps and the assignee, used for volume and handling-time scorecards. No variables.
 - **Personal data:** `decided_by` stores the assignee's user id. Inputs are stored as configured; do not allow-list personal data you do not need.
-- **API:** stateless HTTP Basic auth, no session, no cookie. State-changing requests a browser marks as cross-site (`Sec-Fetch-Site`) are refused. Content Security Policy allows only same-origin resources. The dashboard's static files and `/actuator/health` are public; everything else requires authentication. See [API](06-api.md#authentication).
+- **API:** stateless HTTP Basic auth, no session, no cookie. State-changing requests a browser marks as cross-site (`Sec-Fetch-Site`) are refused. Content Security Policy allows only same-origin resources. Only `/actuator/health` is public; the dashboard and API require authentication. See [API](06-api.md#authentication).
 - **Errors** never return stack traces or cluster internals; details go to the log.
 - **XML:** BPMN from the cluster is parsed with DOCTYPEs, external entities, external DTDs and schemas, and XInclude disabled.
 - **Container:** the image runs as a non-root user (uid 10001) on a JRE-only base.
