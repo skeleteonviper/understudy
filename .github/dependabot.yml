@@ -16,14 +16,14 @@ updates:
     schedule:
       interval: weekly
 
-  # The images pin the Java version the project builds and ships (21, LTS). Moving to another
-  # Java release is a deliberate change of its own, so only patch updates are proposed here.
+  # The Dockerfile's images use moving tags (eclipse-temurin:21-jre, maven:3.9-eclipse-temurin-21)
+  # that pick up Java and Maven patch releases on every build. Their only remaining updates are
+  # jumps to another Java release, which the project makes deliberately in a pull request of its
+  # own (it builds and ships Java 21, LTS), so Dependabot does not propose them.
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
     ignore:
       - dependency-name: eclipse-temurin
-        update-types: ["version-update:semver-major"]
       - dependency-name: maven
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
