@@ -1,0 +1,12 @@
+{{- $config := include "understudy.config" . }}
+{{- if $config }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "understudy.fullname" . }}
+  labels:
+    {{- include "understudy.labels" . | nindent 4 }}
+data:
+  application.yaml: |
+    {{- $config | nindent 4 }}
+{{- end }}

@@ -1,0 +1,95 @@
+# Turns on every optional part of the chart so CI renders and validates all of it.
+replicaCount: 3
+image:
+  tag: 0.2.0
+imagePullSecrets:
+  - name: ghcr-pull
+database:
+  url: jdbc:postgresql://postgres.databases.svc:5432/understudy?sslmode=require
+  username: understudy_app
+auth:
+  username: process-owner
+camunda:
+  restAddress: https://camunda.example.com
+  grpcAddress: https://zeebe.camunda.example.com:443
+  auth:
+    method: oidc
+    clientId: understudy
+    tokenUrl: https://keycloak.example.com/auth/realms/camunda-platform/protocol/openid-connect/token
+    audience: orchestration-api
+    scope: openid
+secrets:
+  existingSecret: understudy-credentials
+tasks:
+  - process-id: refund-request
+    element-id: approve-refund
+    inputs: [amount, reason, customerSegment, ordersLastYear]
+    outcome: refundApproved
+config:
+  understudy:
+    graduation:
+      agreement-threshold: 0.97
+  management:
+    endpoints:
+      web:
+        exposure:
+          include: health,info,prometheus
+extraEnv:
+  - name: JAVA_TOOL_OPTIONS
+    value: -XX:MaxRAMPercentage=70
+extraEnvFrom:
+  - configMapRef:
+      name: understudy-extra
+extraVolumes:
+  - name: trust
+    configMap:
+      name: corporate-ca
+extraVolumeMounts:
+  - name: trust
+    mountPath: /etc/ssl/corporate
+    readOnly: true
+serviceAccount:
+  name: understudy
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/understudy
+podAnnotations:
+  team: process-automation
+podLabels:
+  cost-center: bpm
+metrics:
+  podAnnotations: true
+service:
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-internal: "true"
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+  hosts:
+    - host: understudy.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: understudy-tls
+      hosts: [understudy.example.com]
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+priorityClassName: business-critical
+nodeSelector:
+  kubernetes.io/os: linux
+tolerations:
+  - key: dedicated
+    operator: Equal
+    value: bpm
+    effect: NoSchedule
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        app.kubernetes.io/name: understudy

@@ -1,0 +1,18 @@
+Understudy {{ .Chart.AppVersion }} is starting with {{ if .Values.autoscaling.enabled }}{{ .Values.autoscaling.minReplicas }} to {{ .Values.autoscaling.maxReplicas }}{{ else }}{{ .Values.replicaCount }}{{ end }} replica(s).
+
+Dashboard and API:
+{{- if .Values.ingress.enabled }}
+{{- range .Values.ingress.hosts }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}/
+{{- end }}
+{{- else }}
+  kubectl port-forward --namespace {{ .Release.Namespace }} svc/{{ include "understudy.fullname" . }} {{ .Values.service.port }}:{{ .Values.service.port }}
+  then open http://localhost:{{ .Values.service.port }}/
+{{- end }}
+
+Sign in as "{{ .Values.auth.username }}" with the password from {{ if .Values.secrets.existingSecret }}your secret {{ .Values.secrets.existingSecret }}{{ else }}auth.password{{ end }}.
+
+Understudy only sees user tasks once the Orchestration Cluster has a global user task listener of type
+"understudy-capture" (events creating, completing, canceling). As soon as that listener exists, every new
+user task waits until Understudy completes its listener job: keep Understudy running and healthy.
+See docs/05-configuration.md#global-user-task-listener.

@@ -11,6 +11,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  HELM_VERSION: v4.3.0
+  KUBECONFORM_VERSION: v0.8.0
+
 permissions:
   contents: read
 
@@ -66,14 +70,77 @@ jobs:
           path: '**/target/surefire-reports/'
           retention-days: 7
 
-  docker:
-    name: Docker image
+  helm:
+    name: Helm chart
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    needs: build
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      # Lints and renders the chart with the smallest working values and with every option on; the schema in
+      # values.schema.json is applied to both.
+      - name: Lint and render
+        run: |
+          mkdir -p rendered
+          for values in minimal full; do
+            helm lint charts/understudy --strict --values charts/understudy/ci/$values-values.yaml
+            helm template understudy charts/understudy --values charts/understudy/ci/$values-values.yaml > rendered/$values.yaml
+          done
+
+      # Checks every rendered manifest against the Kubernetes API schemas of the oldest supported version and a
+      # current one.
+      - name: Validate manifests
+        run: |
+          for version in 1.25.0 1.35.0; do
+            docker run --rm --volume "$PWD/rendered:/rendered:ro" ghcr.io/yannh/kubeconform:${{ env.KUBECONFORM_VERSION }} \
+              -strict -summary -kubernetes-version "$version" /rendered/minimal.yaml /rendered/full.yaml
+          done
+
+  docker:
+    name: Docker image and Helm install
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [build, helm]
     steps:
       - uses: actions/checkout@v7
 
       # Proves the published Dockerfile still builds; the image is not pushed anywhere.
       - name: Build image
         run: docker build --tag understudy:ci .
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: understudy
+
+      # Smoke install: the chart with the image just built, against a throwaway PostgreSQL. No Camunda is
+      # needed: readiness does not depend on the cluster, and the job workers keep retrying.
+      - name: Install the chart on kind
+        run: |
+          kind load docker-image understudy:ci --name understudy
+          kubectl run postgres --image=postgres:17-alpine --port=5432 --expose \
+            --env=POSTGRES_DB=understudy --env=POSTGRES_USER=understudy --env=POSTGRES_PASSWORD=ci-database-password
+          kubectl wait --for=condition=Ready pod/postgres --timeout=180s
+          helm install understudy charts/understudy --values charts/understudy/ci/minimal-values.yaml \
+            --set image.repository=understudy --set image.tag=ci --set image.pullPolicy=Never \
+            --wait --timeout 6m
+
+      - name: Check the running service
+        run: |
+          kubectl port-forward svc/understudy 8090:8090 &
+          sleep 5
+          curl --fail --silent --show-error http://localhost:8090/actuator/health/readiness
+          curl --fail --silent --show-error --user understudy:ci-understudy-password http://localhost:8090/api/tasks
+
+      - name: Show cluster state
+        if: failure()
+        run: |
+          kubectl get pods,svc,events
+          kubectl logs --selector app.kubernetes.io/name=understudy --tail=200 --prefix

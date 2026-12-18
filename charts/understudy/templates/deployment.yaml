@@ -1,0 +1,200 @@
+{{- include "understudy.validate" . }}
+{{- $config := include "understudy.config" . }}
+{{- $secret := include "understudy.secretName" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "understudy.fullname" . }}
+  labels:
+    {{- include "understudy.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "understudy.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        {{- /* Roll the pods when their settings change; env from a Secret or ConfigMap is only read at start. */}}
+        checksum/config: {{ $config | sha256sum }}
+        {{- if not .Values.secrets.existingSecret }}
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- end }}
+        {{- if .Values.metrics.podAnnotations }}
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /actuator/prometheus
+        prometheus.io/port: {{ .Values.service.port | quote }}
+        {{- end }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "understudy.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "understudy.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: understudy
+          image: {{ include "understudy.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.port }}
+              protocol: TCP
+          env:
+            - name: UNDERSTUDY_PORT
+              value: {{ .Values.service.port | quote }}
+            - name: SPRING_PROFILES_ACTIVE
+              value: postgres
+            - name: UNDERSTUDY_DB_URL
+              value: {{ .Values.database.url | quote }}
+            - name: UNDERSTUDY_DB_USER
+              value: {{ .Values.database.username | quote }}
+            - name: UNDERSTUDY_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: {{ .Values.secrets.keys.databasePassword }}
+            - name: UNDERSTUDY_USER
+              value: {{ .Values.auth.username | quote }}
+            - name: UNDERSTUDY_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: {{ .Values.secrets.keys.authPassword }}
+            # Kubernetes probes; Spring Boot turns these groups on by itself only when it detects Kubernetes.
+            - name: MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED
+              value: "true"
+            # The root file system is read-only: graduation files go to the pod's scratch volume.
+            - name: UNDERSTUDY_OUTPUTDIR
+              value: /app/data/output
+            - name: CAMUNDA_CLIENT_MODE
+              value: {{ .Values.camunda.mode | quote }}
+            - name: CAMUNDA_REST_ADDRESS
+              value: {{ .Values.camunda.restAddress | quote }}
+            - name: CAMUNDA_GRPC_ADDRESS
+              value: {{ .Values.camunda.grpcAddress | quote }}
+            - name: CAMUNDA_AUTH_METHOD
+              value: {{ .Values.camunda.auth.method | quote }}
+            {{- with .Values.camunda.cloud.clusterId }}
+            - name: CAMUNDA_CLIENT_CLOUD_CLUSTERID
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.camunda.cloud.region }}
+            - name: CAMUNDA_CLIENT_CLOUD_REGION
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if eq .Values.camunda.auth.method "basic" }}
+            - name: CAMUNDA_CLIENT_AUTH_USERNAME
+              value: {{ .Values.camunda.auth.username | quote }}
+            - name: CAMUNDA_CLIENT_AUTH_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: {{ .Values.secrets.keys.camundaPassword }}
+            {{- end }}
+            {{- if eq .Values.camunda.auth.method "oidc" }}
+            - name: CAMUNDA_CLIENT_AUTH_CLIENTID
+              value: {{ .Values.camunda.auth.clientId | quote }}
+            - name: CAMUNDA_CLIENT_AUTH_CLIENTSECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: {{ .Values.secrets.keys.camundaClientSecret }}
+            {{- with .Values.camunda.auth.tokenUrl }}
+            - name: CAMUNDA_CLIENT_AUTH_TOKENURL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.camunda.auth.audience }}
+            - name: CAMUNDA_CLIENT_AUTH_AUDIENCE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.camunda.auth.scope }}
+            - name: CAMUNDA_CLIENT_AUTH_SCOPE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if $config }}
+            - name: SPRING_CONFIG_ADDITIONALLOCATION
+              value: file:/etc/understudy/application.yaml
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.extraEnvFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.startupProbe }}
+          startupProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.livenessProbe }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.readinessProbe }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: data
+              mountPath: /app/data
+            {{- if $config }}
+            - name: config
+              mountPath: /etc/understudy
+              readOnly: true
+            {{- end }}
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: data
+          emptyDir: {}
+        {{- if $config }}
+        - name: config
+          configMap:
+            name: {{ include "understudy.fullname" . }}
+        {{- end }}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
