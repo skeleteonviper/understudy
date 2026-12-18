@@ -18,7 +18,7 @@ RUN --mount=type=cache,target=/root/.m2 \
  && java -Djarmode=tools -jar app.jar extract --destination extracted
 
 # ---- Runtime: JRE only, non-root, dependencies and application code in separate layers ----
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 RUN groupadd --system --gid 10001 understudy \
  && useradd --system --uid 10001 --gid understudy --no-create-home understudy \
  && mkdir -p /app/data \
