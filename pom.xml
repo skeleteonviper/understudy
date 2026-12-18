@@ -4,7 +4,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
 
-  <!-- Camunda 8.10's Java starter is built on Spring Boot 4.1 -->
+  <!-- Camunda 8.10's Java starter is built on Spring Boot 4.1; Understudy runs and is tested on 4.2 -->
   <parent>
     <groupId>org.springframework.boot</groupId>
     <artifactId>spring-boot-starter-parent</artifactId>
