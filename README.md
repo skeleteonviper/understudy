@@ -1,5 +1,8 @@
 # Understudy for Camunda 8
 
+[![CI](https://github.com/skeleteonviper/understudy/actions/workflows/ci.yml/badge.svg)](https://github.com/skeleteonviper/understudy/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
 Understudy watches how people complete Camunda 8 user tasks, learns a decision model in shadow mode, measures how often it agrees with them on live work, and graduates the task to a DMN decision only when the evidence says it is safe.
 
 Status: v0.1 (early, working end to end). License: [Apache-2.0](LICENSE). Built for Camunda 8.10 (Orchestration Cluster, Java client, Spring Boot 4.1). It does not support Camunda 7.
