@@ -1,0 +1,4 @@
+# Store text files with LF line endings so Windows and Linux builds see the same bytes.
+* text=auto eol=lf
+*.jar binary
+*.png binary
