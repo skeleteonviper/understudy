@@ -42,7 +42,9 @@ public class SecurityConfiguration {
     return http
         .authorizeHttpRequests(requests -> requests
             .requestMatchers(CROSS_SITE_CHANGE).denyAll()
-            .requestMatchers("/", "/index.html", "/app.css", "/app.js").permitAll()
+            // Only health probes are public. The dashboard page needs a login too, so opening it shows the
+            // browser's own sign-in prompt and its API calls reuse those credentials: browsers do not
+            // reliably prompt when only a script's request gets the 401.
             .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
             .requestMatchers("/error").permitAll()
             .anyRequest().authenticated())
