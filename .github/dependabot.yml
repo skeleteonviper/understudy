@@ -16,7 +16,14 @@ updates:
     schedule:
       interval: weekly
 
+  # The images pin the Java version the project builds and ships (21, LTS). Moving to another
+  # Java release is a deliberate change of its own, so only patch updates are proposed here.
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: eclipse-temurin
+        update-types: ["version-update:semver-major"]
+      - dependency-name: maven
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
