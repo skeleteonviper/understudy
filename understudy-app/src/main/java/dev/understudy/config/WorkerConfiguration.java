@@ -1,0 +1,40 @@
+package dev.understudy.config;
+
+import dev.understudy.capture.CaptureJobHandler;
+import dev.understudy.domain.ProcessContract;
+import dev.understudy.routing.RouteJobHandler;
+import io.camunda.client.CamundaClient;
+import io.camunda.client.api.worker.JobWorker;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+/**
+ * Opens Understudy's two job workers. They are built explicitly rather than with {@code @JobWorker}
+ * so their job types and fetched variables come from validated {@link UnderstudyProperties}, and
+ * so neither worker ever fetches a variable outside the configured allow-lists.
+ */
+@Configuration(proxyBeanMethods = false)
+public class WorkerConfiguration {
+
+  /** Receives the global user task listener's jobs; fetches only allow-listed variables. */
+  @Bean(destroyMethod = "close")
+  JobWorker captureWorker(CamundaClient client, CaptureJobHandler handler, UnderstudyProperties properties) {
+    return client.newWorker()
+        .jobType(properties.workers().captureJobType())
+        .handler(handler)
+        .name("understudy-capture")
+        .fetchVariables(properties.capturedVariables())
+        .open();
+  }
+
+  /** Routes cases of graduated tasks; fetches only the DMN result. */
+  @Bean(destroyMethod = "close")
+  JobWorker routeWorker(CamundaClient client, RouteJobHandler handler, UnderstudyProperties properties) {
+    return client.newWorker()
+        .jobType(properties.workers().routeJobType())
+        .handler(handler)
+        .name("understudy-route")
+        .fetchVariables(ProcessContract.VARIABLE_RESULT)
+        .open();
+  }
+}

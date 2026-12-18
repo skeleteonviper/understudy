@@ -1,0 +1,74 @@
+{
+  "id": "claim-triage-form",
+  "type": "default",
+  "schemaVersion": 19,
+  "executionPlatform": "Camunda Cloud",
+  "executionPlatformVersion": "8.10.0",
+  "exporter": {
+    "name": "Understudy demo",
+    "version": "0.1.0"
+  },
+  "components": [
+    {
+      "id": "claim-heading",
+      "type": "text",
+      "text": "# Triage claim {{claimId}}\nReview the claim and choose how it should be handled."
+    },
+    {
+      "id": "claim-amount",
+      "type": "number",
+      "key": "claimAmount",
+      "label": "Claim amount",
+      "readonly": true,
+      "decimalDigits": 2,
+      "layout": { "columns": 8 }
+    },
+    {
+      "id": "claim-type",
+      "type": "textfield",
+      "key": "claimType",
+      "label": "Claim type",
+      "readonly": true,
+      "layout": { "columns": 8 }
+    },
+    {
+      "id": "customer-tier",
+      "type": "textfield",
+      "key": "customerTier",
+      "label": "Customer tier",
+      "readonly": true,
+      "layout": { "columns": 6 }
+    },
+    {
+      "id": "prior-claims",
+      "type": "number",
+      "key": "priorClaims",
+      "label": "Prior claims",
+      "readonly": true,
+      "decimalDigits": 0,
+      "layout": { "columns": 5 }
+    },
+    {
+      "id": "policy-age-months",
+      "type": "number",
+      "key": "policyAgeMonths",
+      "label": "Policy age (months)",
+      "readonly": true,
+      "decimalDigits": 0,
+      "layout": { "columns": 5 }
+    },
+    {
+      "id": "triage-decision",
+      "type": "select",
+      "key": "triageDecision",
+      "label": "Triage decision",
+      "description": "Fast track pays out immediately; investigate opens a fraud investigation.",
+      "validate": { "required": true },
+      "values": [
+        { "label": "Fast track", "value": "FAST_TRACK" },
+        { "label": "Standard assessment", "value": "STANDARD" },
+        { "label": "Investigate", "value": "INVESTIGATE" }
+      ]
+    }
+  ]
+}

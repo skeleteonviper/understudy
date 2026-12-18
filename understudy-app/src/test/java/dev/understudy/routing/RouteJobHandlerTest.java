@@ -1,0 +1,68 @@
+package dev.understudy.routing;
+
+import static dev.understudy.support.Fixtures.TASK;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import dev.understudy.domain.ProcessContract;
+import io.camunda.client.api.CamundaFuture;
+import io.camunda.client.api.command.CompleteJobCommandStep1;
+import io.camunda.client.api.response.ActivatedJob;
+import io.camunda.client.api.worker.JobClient;
+import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class RouteJobHandlerTest {
+
+  private static final Map<String, Object> RESULT = Map.of("decision", "APPROVE", "confidence", 0.95, "rule", "R1");
+
+  private final RoutingService routing = mock(RoutingService.class);
+  private final RouteJobHandler handler = new RouteJobHandler(routing);
+  private final JobClient client = mock(JobClient.class);
+  private final ActivatedJob job = mock(ActivatedJob.class);
+
+  @BeforeEach
+  void routeJob() {
+    when(job.getProcessInstanceKey()).thenReturn(7L);
+    when(job.getElementId()).thenReturn("understudy-route");
+    when(job.getBpmnProcessId()).thenReturn(TASK.processId());
+    when(job.getVariablesAsMap()).thenReturn(Map.of(ProcessContract.VARIABLE_RESULT, RESULT));
+  }
+
+  @Test
+  void completesTheJobWithTheRoute() {
+    headers(Map.of(ProcessContract.HEADER_TASK, TASK.toString(), ProcessContract.HEADER_CHALLENGER_VERSION, "3"));
+    when(routing.route(TASK, 3, 7L, RESULT)).thenReturn(new RouteDecision(Route.AUTO, "confident, rule R1", 0.95));
+    CompleteJobCommandStep1 complete = mock(CompleteJobCommandStep1.class);
+    when(client.newCompleteCommand(job)).thenReturn(complete);
+    when(complete.variable(ProcessContract.VARIABLE_ROUTE, "auto")).thenReturn(complete);
+    when(complete.send()).thenReturn(mock(CamundaFuture.class));
+
+    handler.handle(client, job);
+
+    verify(complete).send();
+  }
+
+  @Test
+  void failsWithAClearMessageWhenAHeaderIsMissingOrInvalid() {
+    headers(Map.of(ProcessContract.HEADER_TASK, TASK.toString()));
+    assertThatThrownBy(() -> handler.handle(client, job))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("has no 'understudy-challenger' task header");
+
+    headers(Map.of(ProcessContract.HEADER_TASK, TASK.toString(), ProcessContract.HEADER_CHALLENGER_VERSION, "latest"));
+    assertThatThrownBy(() -> handler.handle(client, job))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("invalid 'understudy-challenger' header 'latest'");
+
+    verifyNoInteractions(routing, client);
+  }
+
+  private void headers(Map<String, String> headers) {
+    when(job.getCustomHeaders()).thenReturn(headers);
+  }
+}

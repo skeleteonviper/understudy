@@ -1,0 +1,247 @@
+package dev.understudy.learning;
+
+import dev.understudy.domain.Literal;
+import dev.understudy.learning.DecisionTree.Condition;
+import dev.understudy.learning.DecisionTree.Node;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+
+/**
+ * Learns a {@link DecisionTree} from past decisions with CART (Gini impurity, binary splits).
+ *
+ * <p>A tree was chosen over opaque models on purpose: each leaf is a rule a business reviewer can
+ * read, and the whole tree converts one-to-one into a DMN decision table the engine can run.
+ * Instances are immutable and thread-safe.
+ */
+public final class DecisionTreeLearner {
+
+  private static final double MIN_GAIN = 1e-12;
+
+  private final int maxDepth;
+  private final int minSamplesLeaf;
+
+  public DecisionTreeLearner(int maxDepth, int minSamplesLeaf) {
+    if (maxDepth < 1 || minSamplesLeaf < 1) {
+      throw new IllegalArgumentException("maxDepth and minSamplesLeaf must be at least 1");
+    }
+    this.maxDepth = maxDepth;
+    this.minSamplesLeaf = minSamplesLeaf;
+  }
+
+  /**
+   * @param examples past decisions; those missing any usable input are left out, mirroring the
+   *     tree's rule of abstaining when an input is missing
+   * @param candidateFeatures input names to consider, in policy order
+   * @throws IllegalArgumentException when no example is usable
+   */
+  public DecisionTree fit(List<Example> examples, List<String> candidateFeatures) {
+    Map<String, FeatureType> types = inferTypes(examples, candidateFeatures);
+    List<Example> usable = examples.stream()
+        .filter(example -> types.entrySet().stream()
+            .allMatch(type -> type.getValue().accepts(example.features().get(type.getKey()))))
+        .toList();
+    if (usable.isEmpty()) {
+      throw new IllegalArgumentException("No past decision has a complete, consistently typed set of inputs");
+    }
+    Builder builder = new Builder(usable, types);
+    Node root = builder.build(allIndexes(usable.size()), 0);
+    Map<String, FeatureType> used = new LinkedHashMap<>();
+    types.forEach((name, type) -> {
+      if (builder.usedFeatures.contains(name)) {
+        used.put(name, type);
+      }
+    });
+    return new DecisionTree(used, root, usable.size());
+  }
+
+  /** A feature is learnable only if every non-null value it takes has one and the same type. */
+  private static Map<String, FeatureType> inferTypes(List<Example> examples, List<String> candidates) {
+    Map<String, FeatureType> types = new LinkedHashMap<>();
+    for (String name : candidates) {
+      Set<Optional<FeatureType>> seen = new LinkedHashSet<>();
+      examples.stream()
+          .map(example -> example.features().get(name))
+          .filter(value -> value != null)
+          .forEach(value -> seen.add(FeatureType.of(value)));
+      if (seen.size() == 1 && seen.iterator().next().isPresent()) {
+        types.put(name, seen.iterator().next().get());
+      }
+    }
+    return types;
+  }
+
+  private static List<Integer> allIndexes(int size) {
+    List<Integer> indexes = new ArrayList<>(size);
+    for (int i = 0; i < size; i++) {
+      indexes.add(i);
+    }
+    return indexes;
+  }
+
+  /** Per-fit state, so the learner itself stays stateless. */
+  private final class Builder {
+
+    private final List<Example> examples;
+    private final Map<String, FeatureType> types;
+    private final List<String> labels;
+    private final Set<String> usedFeatures = new LinkedHashSet<>();
+    private int nextRule = 1;
+
+    Builder(List<Example> examples, Map<String, FeatureType> types) {
+      this.examples = examples;
+      this.types = types;
+      this.labels = List.copyOf(new TreeSet<>(examples.stream().map(Example::label).toList()));
+    }
+
+    Node build(List<Integer> rows, int depth) {
+      int[] counts = counts(rows);
+      if (depth >= maxDepth || rows.size() < 2 * minSamplesLeaf || isPure(counts)) {
+        return leaf(counts, rows.size());
+      }
+      Optional<Candidate> best = bestSplit(rows, gini(counts, rows.size()));
+      if (best.isEmpty()) {
+        return leaf(counts, rows.size());
+      }
+      Candidate split = best.get();
+      usedFeatures.add(split.feature());
+      List<Integer> match = new ArrayList<>();
+      List<Integer> otherwise = new ArrayList<>();
+      for (int row : rows) {
+        Object value = examples.get(row).features().get(split.feature());
+        (split.condition().test(value) ? match : otherwise).add(row);
+      }
+      // Built depth-first, match branch first, so rule ids follow the order DMN rules are listed in.
+      Node matchNode = build(match, depth + 1);
+      Node otherwiseNode = build(otherwise, depth + 1);
+      return new Node.Split(split.feature(), split.condition(), matchNode, otherwiseNode);
+    }
+
+    private Optional<Candidate> bestSplit(List<Integer> rows, double parentImpurity) {
+      Candidate best = null;
+      for (Map.Entry<String, FeatureType> feature : types.entrySet()) {
+        Optional<Candidate> candidate = feature.getValue() == FeatureType.NUMBER
+            ? bestNumericSplit(rows, feature.getKey())
+            : bestCategoricalSplit(rows, feature.getKey());
+        if (candidate.isPresent() && (best == null || candidate.get().impurity() < best.impurity() - MIN_GAIN)) {
+          best = candidate.get();
+        }
+      }
+      return Optional.ofNullable(best).filter(candidate -> parentImpurity - candidate.impurity() > MIN_GAIN);
+    }
+
+    /** Sorted sweep over the values: O(n log n) per feature. */
+    private Optional<Candidate> bestNumericSplit(List<Integer> rows, String feature) {
+      List<Integer> sorted = new ArrayList<>(rows);
+      sorted.sort(Comparator.comparingDouble(row -> number(row, feature)));
+      int[] left = new int[labels.size()];
+      int[] right = counts(rows);
+      Candidate best = null;
+      for (int i = 0; i < sorted.size() - 1; i++) {
+        int label = labelIndex(sorted.get(i));
+        left[label]++;
+        right[label]--;
+        double current = number(sorted.get(i), feature);
+        double next = number(sorted.get(i + 1), feature);
+        int leftSize = i + 1;
+        int rightSize = sorted.size() - leftSize;
+        if (current == next || leftSize < minSamplesLeaf || rightSize < minSamplesLeaf) {
+          continue;
+        }
+        double impurity = weighted(left, leftSize, right, rightSize);
+        if (best == null || impurity < best.impurity() - MIN_GAIN) {
+          best = new Candidate(feature, new Condition.LessThan((current + next) / 2), impurity);
+        }
+      }
+      return Optional.ofNullable(best);
+    }
+
+    /** One-versus-rest split for each distinct value. */
+    private Optional<Candidate> bestCategoricalSplit(List<Integer> rows, String feature) {
+      Set<String> values = new TreeSet<>();
+      rows.forEach(row -> values.add(literal(row, feature)));
+      int[] all = counts(rows);
+      Candidate best = null;
+      for (String value : values) {
+        int[] match = new int[labels.size()];
+        int matchSize = 0;
+        for (int row : rows) {
+          if (value.equals(literal(row, feature))) {
+            match[labelIndex(row)]++;
+            matchSize++;
+          }
+        }
+        int otherSize = rows.size() - matchSize;
+        if (matchSize < minSamplesLeaf || otherSize < minSamplesLeaf) {
+          continue;
+        }
+        int[] other = new int[labels.size()];
+        for (int label = 0; label < other.length; label++) {
+          other[label] = all[label] - match[label];
+        }
+        double impurity = weighted(match, matchSize, other, otherSize);
+        if (best == null || impurity < best.impurity() - MIN_GAIN) {
+          best = new Candidate(feature, new Condition.EqualTo(value), impurity);
+        }
+      }
+      return Optional.ofNullable(best);
+    }
+
+    /** Majority label; ties go to the first label in sorted order, so training is deterministic. */
+    private Node.Leaf leaf(int[] counts, int size) {
+      int best = 0;
+      for (int label = 1; label < counts.length; label++) {
+        if (counts[label] > counts[best]) {
+          best = label;
+        }
+      }
+      double confidence = (counts[best] + 1.0) / (size + labels.size());
+      return new Node.Leaf("R" + nextRule++, labels.get(best), size, confidence);
+    }
+
+    private int[] counts(List<Integer> rows) {
+      int[] counts = new int[labels.size()];
+      rows.forEach(row -> counts[labelIndex(row)]++);
+      return counts;
+    }
+
+    private int labelIndex(int row) {
+      return labels.indexOf(examples.get(row).label());
+    }
+
+    private double number(int row, String feature) {
+      return ((Number) examples.get(row).features().get(feature)).doubleValue();
+    }
+
+    private String literal(int row, String feature) {
+      return Literal.of(examples.get(row).features().get(feature)).orElseThrow();
+    }
+  }
+
+  private static boolean isPure(int[] counts) {
+    return Arrays.stream(counts).filter(count -> count > 0).count() <= 1;
+  }
+
+  private static double weighted(int[] left, int leftSize, int[] right, int rightSize) {
+    int total = leftSize + rightSize;
+    return (leftSize * gini(left, leftSize) + rightSize * gini(right, rightSize)) / total;
+  }
+
+  private static double gini(int[] counts, int size) {
+    double sum = 0;
+    for (int count : counts) {
+      double share = (double) count / size;
+      sum += share * share;
+    }
+    return 1 - sum;
+  }
+
+  private record Candidate(String feature, Condition condition, double impurity) {}
+}

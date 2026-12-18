@@ -1,0 +1,156 @@
+# 7. Graduation and safety
+
+This page explains when Understudy lets a task graduate, what a reviewer gets, how the change reaches production, and how it is pulled back. The thresholds named here are the settings in [configuration](05-configuration.md#graduation-and-drift-understudygraduation); defaults are shown in brackets.
+
+## The safety model in one paragraph
+
+Nothing changes in production until a person deploys a reviewed proposal. Graduation is refused until production evidence meets fixed thresholds. After deployment, people remain the default: a case is automated only if every check passes, a random sample of confident cases still goes to people, and their decisions keep measuring the model. If agreement falls, Understudy demotes the task by itself. A person can do the same at any time, and it takes effect on the next case.
+
+## Evidence: what is measured
+
+Each prediction is recorded when a task is **created**, before the person sees it, and scored when the person **completes** the task. So the model is always measured on cases it had not seen.
+
+| Measure | Definition |
+|---|---|
+| Confident prediction | A prediction with confidence at least `min-confidence` [0.9]. Only these would ever be automated. |
+| Confident agreement | Confident predictions that matched the person, divided by all confident predictions. |
+| Agreement | Non-abstained predictions that matched, divided by all non-abstained predictions. Shown for context. |
+| Coverage | Confident predictions divided by all scored tasks: the share that graduation would automate. |
+| Abstained | The challenger declined, because an input it uses was missing or had an unexpected type. |
+
+Confidence is the Laplace-smoothed share of past decisions in the rule's leaf that match its label: `(matching + 1) / (leaf size + number of distinct outcomes)`. Small leaves cannot reach high confidence. For example, with three possible outcomes a pure leaf needs at least 17 past decisions to reach 0.9.
+
+The **backtest** (computed at training on the newest `holdout-fraction` [0.2] of decisions) is shown on the dashboard and in the report. It is not a graduation gate: only live shadow evidence is.
+
+## Readiness rules
+
+`POST /api/tasks/{task}/graduation` is accepted only when all of these hold. Otherwise it returns HTTP 409 and lists every unmet rule in `reasons`.
+
+| Rule | Default | Blocker text |
+|---|---|---|
+| The challenger is `SHADOW` or `DEMOTED` | | `challenger is GRADUATED; only SHADOW or DEMOTED challengers can graduate` |
+| Confident predictions checked against people ≥ `min-shadow-decisions` | 50 | `needs N more confident shadow decisions (X of M)` |
+| Confident agreement ≥ `agreement-threshold` | 95% | `confident agreement A is below the T threshold` |
+
+The same rules drive the dashboard's **Ready** stage, so the dashboard cannot show a task as ready that the API would refuse. Readiness is checked again inside the status change, so two simultaneous requests cannot both graduate.
+
+Retraining starts the evidence from zero: a new version has no shadow predictions yet.
+
+## Graduating: two explicit steps
+
+### Step 1: propose
+
+`POST /api/tasks/{task}/graduation` (dashboard: **Graduate**):
+
+1. Reads the **latest deployed** version of the process from the cluster.
+2. Rewrites it: the user task becomes a call activity with the same id (see [architecture](04-architecture.md#parent-process-the-call-activity-swap)).
+3. Generates the child process and the DMN table.
+4. Writes everything, with `GRADUATION.md`, to `<output-dir>/<slug>/v<version>/` in one atomic rename.
+5. Marks the challenger `GRADUATED`.
+
+Nothing is deployed in this step. Running processes are unchanged, because no deployed process has a route step for this challenger yet.
+
+### Step 2: review
+
+Download the proposal (`GET .../graduation.zip`, dashboard: **Download proposal**) and review it with the process owner:
+
+- `GRADUATION.md`, described below;
+- the diff between the deployed process and `<processId>.bpmn`: the only change is the user task turning into a call activity;
+- the DMN in Camunda Modeler, if you want to see the table itself.
+
+If the proposal is rejected, demote the task (it then predicts in shadow again) or simply do not deploy it.
+
+### Step 3: deploy
+
+`POST .../graduation/deployment` (dashboard: **Deploy**) deploys the DMN, the child process and the rewritten process **in one deployment**. They must travel together: the child process calls the decision with `bindingType="deployment"`, which only resolves within its own deployment. If you deploy through your own pipeline instead, deploy all three files in one deployment.
+
+After deployment:
+
+- New process instances use the new version. Instances already running keep their version: their cases still go to people.
+- Understudy must keep running: its route worker decides each case's route. If it is down, cases wait at "Understudy routes" until it is back.
+
+## What GRADUATION.md contains
+
+The report is written for someone who does not read BPMN or code.
+
+| Section | Content |
+|---|---|
+| What is being graduated | The task, the outcome variable, the decision id, the child process id; that the user task becomes a call activity with the same id, and flows, boundary events and layout are unchanged. |
+| Why it is safe | Backtest and shadow numbers against the thresholds, each with a Met yes/no column; abstentions; the expected automation rate (coverage, and coverage minus the audit sample). |
+| How cases are routed | The decision, the routing rule (confidence and audit sample), what happens to every other case, the drift safety net and the kill switch. |
+| Rules | Every rule as a table row: the test per input, decision, confidence, support (past decisions behind it) and whether it would be automated. Plus a note on the guard rules for missing inputs. |
+| Deploy | A checklist: review, review the diff, deploy the three files together, keep Understudy running. |
+| Roll back | Instant (demote) and permanent (redeploy the previous process version). |
+
+## Routing after deployment
+
+For every case, the generated process evaluates the DMN, then asks Understudy's route worker. The case is automated only if:
+
+1. the task's current challenger is the version the process was built from;
+2. that challenger is `GRADUATED`;
+3. the DMN returned a decision (no guard rule matched);
+4. its confidence is at least `min-confidence`;
+5. the case is not drawn for the audit sample.
+
+Otherwise a person decides, using a copy of the original user task with the same form and assignment. Every routing decision is stored with its reason in the `routing` table. The full list of reasons is in [architecture](04-architecture.md#routing).
+
+An automated decision is written to the same variable the person used to write, so the rest of the process cannot tell the two apart.
+
+## The audit sample
+
+Each confident case is sent to a person with probability `human-sample-rate` [5%], chosen at random per case. The person decides it like any other case. Their decision is scored against the challenger's prediction, and this is the only way Understudy keeps measuring confident cases after graduation.
+
+## Drift demotion
+
+After each scored decision of a graduated task, Understudy looks at the most recent `drift-window` [30] confident predictions that people checked. If the window is full and agreement in it is below `demotion-threshold` [90%], the challenger is demoted automatically with a reason such as:
+
+```text
+drift: agreement on the last 30 audited decisions was 86.7%, below the 90.0% demotion threshold
+```
+
+Notes:
+
+- Only a full window is judged, so a few early disagreements cannot demote a sound challenger.
+- Right after graduation the window still holds the last shadow predictions. It fills with audited cases over time. With a 5% audit sample, refreshing 30 audited decisions takes roughly 600 confident cases. Raise `human-sample-rate` if you need faster detection, at the cost of less automation.
+- Setting `human-sample-rate` to 0 disables auditing and therefore drift detection.
+
+## The kill switch
+
+`POST /api/tasks/{task}/demotion` with a reason (dashboard: **Demote**):
+
+- marks the challenger `DEMOTED` with your reason;
+- from the next route job on, every case goes to a person;
+- nothing is redeployed; the deployed process stays as it is;
+- the challenger keeps predicting in shadow mode.
+
+## Rolling back
+
+| Goal | How |
+|---|---|
+| Stop automating now | Demote (kill switch). |
+| Remove the change from the process | Deploy the previous version of the process again. New instances use the user task directly; running instances finish on the version they started with. |
+| Start over with a new model | Demote, then train a new challenger (`POST .../challengers`). It starts in shadow with no evidence. |
+
+Because routing checks the challenger version in the process against the current challenger, retraining also stops automation in deployed processes: their cases go to people until a new graduation is deployed.
+
+## Graduating again
+
+A demoted challenger can be graduated again once it meets the readiness rules.
+
+- Fresh evidence is required. Besides the usual rules, the last `drift-window` confident decisions (all made after the drift that demoted it, since people decide every case while it is demoted) must reach `agreement-threshold`. Until they do, readiness lists a `demoted: ...` blocker.
+- Graduating again does not rewrite the process. The deployed child process routes by challenger version, so lifting the demotion is enough: cases go to the challenger again from the next one, without a new deployment. The proposal files written the first time stay as they are.
+- If the proposal folder is missing on the replica that handles the request, a fresh proposal is written instead. That needs the user task in the latest deployed process, so if the graduated version is deployed, redeploy the original process first.
+
+## Limitations of v0.1
+
+- **Decision trees only.** The challenger is a CART decision tree. There is no LLM or AI Agent challenger yet ([roadmap](08-roadmap.md)).
+- **Scalar values only.** Inputs and the outcome must be strings, numbers or booleans. Lists and objects are ignored as inputs and not accepted as outcomes. An input whose values have mixed types is not used.
+- **One outcome variable.** The person's decision must be written to one variable. Tasks whose outcome is several variables, or a document, are not supported.
+- **Inputs as seen at creation.** Inputs are recorded when the task is created. Values the person changes on the form are not used as inputs.
+- **Predictions start with new tasks.** Tasks created before a challenger existed are never predicted or scored.
+- **Control characters.** A learned value that is a string with control characters cannot be written to DMN without changing its meaning. Exporting such a challenger is refused with HTTP 409, so it cannot graduate.
+- **Unusual variable names.** Names that are not plain FEEL names (letters, digits, `_`) or are FEEL keywords are quoted with backticks in the DMN. A name that itself contains a backtick cannot be expressed.
+- **Camunda user tasks only.** Only user tasks implemented as Camunda user tasks (`zeebe:userTask`) are observed and can graduate. Job worker-based user tasks are not.
+- **Linked or external forms only.** A user task with an embedded form (`camunda-forms:bpmn:`) cannot graduate, because the form lives in the parent process and cannot move to the child. Deploy the form and link it by `formId`. A linked form bound with `bindingType="deployment"` is refused too, because the form is not part of the deployment that holds the child process: bind it as `latest` (the default) or by `versionTag`.
+- **One tenant per process.** Graduation refuses a process deployed to several tenants.
+- **Graduation files are local.** They are written to the replica that handled the request. See [scaling](04-architecture.md#scaling-and-production).

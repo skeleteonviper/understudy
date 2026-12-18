@@ -1,0 +1,24 @@
+# Build output (target-* covers per-agent/CI build directories set with -Dunderstudy.build.dir)
+target/
+target-*/
+
+# Runtime data written by Understudy and the local H2 databases
+data/
+understudy-output/
+*.mv.db
+*.trace.db
+
+# IDEs and OS files
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+.factorypath
+.DS_Store
+Thumbs.db
+
+# Local secrets
+.env
+.env.*

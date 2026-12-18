@@ -1,0 +1,65 @@
+# Orchestration Cluster (Zeebe + Operate + Tasklist + Admin) configuration for the local
+# Understudy environment. Based on the official Camunda 8.10 lightweight Docker Compose
+# configuration (configuration/application-h2.yaml), plus the global user task listener that
+# feeds Understudy. Local development only; see the Camunda docs for production setups.
+
+management.endpoints.configprops.show-values: always
+
+camunda:
+  backup:
+    webapps:
+      enabled: false
+  system:
+    # Sized for a laptop: the compose file caps the container at 1 GB.
+    cpu-thread-count: "3"
+    io-thread-count: "3"
+  security:
+    authentication:
+      # Web apps (Operate, Tasklist, Admin) ask for a login; the API stays open so the demo and
+      # Understudy can connect with camunda.client.auth.method=none.
+      method: "basic"
+      unprotectedApi: true
+    authorizations:
+      enabled: false
+    initialization:
+      users:
+        - username: "demo"
+          password: "demo"
+          name: "Demo User"
+          email: "demo@demo.com"
+      defaultRoles.admin.users:
+        - "demo"
+  data:
+    # H2 as secondary storage: no Elasticsearch needed, data survives restarts in the volume.
+    secondary-storage:
+      type: rdbms
+      rdbms:
+        url: jdbc:h2:file:./camunda-data/h2db
+        username: sa
+        password:
+        # Flush exported records every 0.5 s so Tasklist and searches see new tasks quickly.
+        flushInterval: PT0.5S
+        queueSize: 1000
+  mcp:
+    # Orchestration Cluster MCP server, so AI assistants can inspect this cluster.
+    enabled: true
+
+  cluster:
+    global-listeners:
+      # Understudy observes every Camunda user task in the cluster without any change to the
+      # BPMN models: each event below creates a job of type understudy-capture, which the
+      # Understudy service completes after recording what the person saw and decided.
+      user-task:
+        - id: understudy
+          type: understudy-capture
+          # creating: what the person is shown; completing: what they decided;
+          # canceling: the task ended without a decision (so it is not mistaken for one).
+          event-types: [creating, completing, canceling]
+          # Run after any listeners defined in the model, so Understudy records the final
+          # values those listeners may have corrected, not an intermediate state.
+          after-non-global: true
+          # 0-100, higher runs first among global listeners; leaves room for others either side.
+          priority: 10
+          # A short Understudy outage should not leave tasks stuck: Zeebe retries the job,
+          # then raises an incident visible in Operate.
+          retries: 3

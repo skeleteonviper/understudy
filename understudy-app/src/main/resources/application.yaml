@@ -1,0 +1,65 @@
+spring:
+  application:
+    name: understudy
+  datasource:
+    # Local file database. PostgreSQL mode keeps the SQL identical to production (profile "postgres").
+    url: ${UNDERSTUDY_DB_URL:jdbc:h2:file:./data/understudy;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH}
+    username: ${UNDERSTUDY_DB_USER:sa}
+    password: ${UNDERSTUDY_DB_PASSWORD:}
+  flyway:
+    enabled: true
+  security:
+    user:
+      # Protects Understudy's own API. Change both for anything beyond a local trial.
+      name: ${UNDERSTUDY_USER:understudy}
+      password: ${UNDERSTUDY_PASSWORD:understudy}
+
+server:
+  port: ${UNDERSTUDY_PORT:8090} # Camunda's Orchestration Cluster already uses 8080
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+camunda:
+  client:
+    mode: self-managed
+    rest-address: ${CAMUNDA_REST_ADDRESS:http://localhost:8080}
+    grpc-address: ${CAMUNDA_GRPC_ADDRESS:http://localhost:26500}
+    auth:
+      # "none" matches the local cluster's unprotected API. Use oidc or basic for secured clusters.
+      method: ${CAMUNDA_AUTH_METHOD:none}
+
+understudy:
+  workers:
+    # Must match the job type of the cluster's global user task listener.
+    capture-job-type: understudy-capture
+    # Must match the route step in generated BPMN.
+    route-job-type: understudy-route
+
+  learning:
+    max-depth: 5                  # deepest decision path; keeps learned rules readable
+    min-samples-leaf: 5           # smallest group of past decisions a rule may be based on
+    min-training-decisions: 60    # decisions needed before the first challenger is trained
+    holdout-fraction: 0.2         # newest share of decisions held back to backtest a challenger
+    auto-train-interval: PT30S    # how often tasks are checked for their first challenger
+
+  graduation:
+    min-confidence: 0.9           # a prediction at or above this would be automated
+    agreement-threshold: 0.95     # confident shadow predictions must agree with people this often
+    min-shadow-decisions: 50      # confident shadow predictions needed before graduation
+    human-sample-rate: 0.05       # share of confident cases still sent to people after graduation
+    demotion-threshold: 0.9       # a graduated task is demoted when sampled agreement falls below this
+    drift-window: 30              # recent audited decisions the demotion check looks at
+
+  # Where generated BPMN, DMN and reports are written.
+  output-dir: ./understudy-output
+
+  # Tasks Understudy learns from. Only the listed variables are ever read or stored.
+  tasks:
+    - process-id: claim-triage
+      element-id: triage-claim
+      inputs: [claimAmount, claimType, customerTier, priorClaims, policyAgeMonths]
+      outcome: triageDecision

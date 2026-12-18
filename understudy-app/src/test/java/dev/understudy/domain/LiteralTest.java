@@ -1,0 +1,69 @@
+package dev.understudy.domain;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
+
+class LiteralTest {
+
+  static Stream<Arguments> scalars() {
+    return Stream.of(
+        Arguments.of("APPROVE", "\"APPROVE\""),
+        Arguments.of("", "\"\""),
+        Arguments.of("say \"hi\"", "\"say \\\"hi\\\"\""),
+        Arguments.of("C:\\temp", "\"C:\\\\temp\""),
+        Arguments.of("two\nlines", "\"two\\nlines\""),
+        Arguments.of("Zürich ✓", "\"Zürich ✓\""),
+        Arguments.of(true, "true"),
+        Arguments.of(false, "false"),
+        Arguments.of(2, "2"),
+        Arguments.of(2L, "2"),
+        Arguments.of(2.0, "2"),
+        Arguments.of(2.0f, "2"),
+        Arguments.of(new BigDecimal("2.50"), "2.5"),
+        Arguments.of(2.5, "2.5"),
+        Arguments.of(-0.0, "0"),
+        Arguments.of(0.1, "0.1"),
+        Arguments.of(1e20, "100000000000000000000"),
+        Arguments.of(new BigDecimal("1E-7"), "0.0000001"),
+        Arguments.of(new BigInteger("12345678901234567890"), "12345678901234567890"));
+  }
+
+  @ParameterizedTest(name = "{0} -> {1}")
+  @MethodSource("scalars")
+  void scalarValuesHaveCanonicalJsonLiterals(Object value, String literal) {
+    assertThat(Literal.of(value)).contains(literal);
+  }
+
+  static Stream<Object> nonScalars() {
+    return Stream.of(null, List.of("a"), Map.of("a", 1), new Object(), 'c');
+  }
+
+  @ParameterizedTest
+  @MethodSource("nonScalars")
+  void nonScalarValuesHaveNoLiteral(Object value) {
+    assertThat(Literal.of(value)).isEmpty();
+  }
+
+  @ParameterizedTest(name = "{0} is a {1}")
+  @CsvSource(delimiter = '|', value = {
+      "\"APPROVE\"|string",
+      "\"true\"|string",
+      "\"\"|string",
+      "true|boolean",
+      "false|boolean",
+      "2|number",
+      "-2.5|number"
+  })
+  void feelTypeOfLiteral(String literal, String feelType) {
+    assertThat(Literal.feelType(literal)).isEqualTo(feelType);
+  }
+}

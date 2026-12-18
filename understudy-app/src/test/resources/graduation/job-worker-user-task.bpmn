@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A job worker-based user task (no zeebe:userTask): deprecated, never seen by global user task listeners -->
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="Definitions_legacy" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="legacy" isExecutable="true">
+    <bpmn:startEvent id="start">
+      <bpmn:outgoing>flow_1</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:userTask id="approve" name="Approve">
+      <bpmn:extensionElements>
+        <zeebe:formDefinition formKey="legacy:approve-form" />
+        <zeebe:assignmentDefinition candidateGroups="approvers" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>flow_1</bpmn:incoming>
+      <bpmn:outgoing>flow_2</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:endEvent id="end">
+      <bpmn:incoming>flow_2</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="flow_1" sourceRef="start" targetRef="approve" />
+    <bpmn:sequenceFlow id="flow_2" sourceRef="approve" targetRef="end" />
+  </bpmn:process>
+</bpmn:definitions>

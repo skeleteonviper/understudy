@@ -1,0 +1,6 @@
+# Allow-list: the image build needs only the poms and the service's main sources.
+*
+!pom.xml
+!understudy-app/pom.xml
+!understudy-app/src/main
+!understudy-demo/pom.xml

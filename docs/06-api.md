@@ -1,0 +1,295 @@
+# 6. REST API
+
+Base URL: `http://localhost:8090` (see `UNDERSTUDY_PORT`). All endpoints are under `/api/tasks`. The dashboard uses exactly this API.
+
+`{task}` is the task reference `processId:elementId`, for example `claim-triage:triage-claim`. If an id contains characters that are special in URLs, percent-encode the whole reference.
+
+Each state change is its own `POST` to a sub-resource, so every action a person takes is explicit and appears in the access log.
+
+| Method | Path | Purpose | Success |
+|---|---|---|---|
+| GET | `/api/tasks` | Scorecards of all tasks | 200 |
+| GET | `/api/tasks/{task}` | One task in depth | 200 |
+| POST | `/api/tasks/{task}/challengers` | Train a new challenger version | 201 |
+| GET | `/api/tasks/{task}/challenger.dmn` | Current challenger as DMN | 200 |
+| POST | `/api/tasks/{task}/graduation` | Generate the graduation proposal and mark graduated | 201 |
+| GET | `/api/tasks/{task}/graduation.zip` | Download the proposal | 200 |
+| POST | `/api/tasks/{task}/graduation/deployment` | Deploy the proposal to the cluster | 201 |
+| POST | `/api/tasks/{task}/demotion` | Kill switch | 200 |
+
+Examples use bash. On Windows PowerShell, type `curl.exe` instead of `curl`, and put JSON bodies in a file (`-d "@body.json"`) to avoid quoting issues.
+
+## Authentication
+
+Every `/api/**` request needs HTTP Basic credentials (`UNDERSTUDY_USER` / `UNDERSTUDY_PASSWORD`, default `understudy` / `understudy`; change them outside local trials).
+
+```bash
+curl -u understudy:understudy http://localhost:8090/api/tasks
+```
+
+- No session or cookie is created; send credentials with every request.
+- Without valid credentials the API answers `401 Unauthorized` with `WWW-Authenticate: Basic`.
+- A `POST` that a browser marks as cross-site (`Sec-Fetch-Site` other than `same-origin` or `none`) is refused with `403 Forbidden`. Clients that are not browsers, such as curl or a CI job, send no such header and are not affected.
+- Public without login: the dashboard files (`/`, `/index.html`, `/app.css`, `/app.js`) and `/actuator/health`.
+
+Use HTTPS in front of Understudy (a reverse proxy or ingress) outside localhost: Basic auth sends the password with every request.
+
+## GET /api/tasks
+
+Scorecards of every configured task and every task ever observed. Configured tasks come first, then by decided volume.
+
+```bash
+curl -u understudy:understudy http://localhost:8090/api/tasks
+```
+
+Response `200` (example, one task, values shortened):
+
+```json
+[
+  {
+    "task": { "processId": "claim-triage", "elementId": "triage-claim" },
+    "configured": true,
+    "stage": "SHADOW",
+    "volume": { "open": 0, "decided": 450, "canceled": 0, "medianHandlingSeconds": 2 },
+    "challenger": {
+      "version": 1,
+      "status": "SHADOW",
+      "statusReason": null,
+      "trainedOn": 62,
+      "rules": 7,
+      "features": ["claimAmount", "claimType", "customerTier", "priorClaims"],
+      "backtest": { "trainSize": 50, "testSize": 12, "agreement": 0.92, "confidentCoverage": 0.58, "confidentAgreement": 1.0 },
+      "createdAt": "2026-12-18T10:15:30.123456Z",
+      "statusChangedAt": "2026-12-18T10:15:30.123456Z"
+    },
+    "live": {
+      "scored": 150, "abstained": 0, "agreed": 141, "confident": 38, "confidentAgreed": 38,
+      "agreement": 0.94, "confidentAgreement": 1.0, "coverage": 0.25
+    },
+    "recent": null,
+    "routing": { "auto": 0, "human": 0, "automationRate": 0.0 },
+    "readiness": { "ready": false, "blockers": ["needs 12 more confident shadow decisions (38 of 50)"] },
+    "nextStep": "In shadow: needs 12 more confident shadow decisions (38 of 50)"
+  }
+]
+```
+
+| Field | Meaning |
+|---|---|
+| `stage` | `NOT_CONFIGURED`, `COLLECTING`, `SHADOW`, `READY`, `GRADUATED`, `DEMOTED` |
+| `volume` | Task counts by status; median handling time (seconds) over the last 100 decisions |
+| `challenger` | Current challenger, or `null` before the first one |
+| `live` | Agreement over all scored predictions of the challenger (shadow and audit) |
+| `recent` | Agreement over the drift window; only after the challenger has been graduated |
+| `routing` | How graduated cases were routed; `automationRate` = auto / (auto + human) |
+| `readiness` | What still blocks graduation; `null` without a challenger |
+| `nextStep` | One line for people |
+
+Agreement fields: `agreement` is over non-abstained predictions; `confidentAgreement` is over confident predictions; `coverage` is confident / scored, the achievable automation rate.
+
+## GET /api/tasks/{task}
+
+One task in depth: what a reviewer reads before approving a graduation.
+
+```bash
+curl -u understudy:understudy http://localhost:8090/api/tasks/claim-triage:triage-claim
+```
+
+Response `200`:
+
+```json
+{
+  "scorecard": { "...": "as in GET /api/tasks" },
+  "policy": {
+    "processId": "claim-triage",
+    "elementId": "triage-claim",
+    "inputs": ["claimAmount", "claimType", "customerTier", "priorClaims", "policyAgeMonths"],
+    "outcome": "triageDecision"
+  },
+  "minTrainingDecisions": 60,
+  "thresholds": {
+    "minConfidence": 0.9, "agreementThreshold": 0.95, "minShadowDecisions": 50,
+    "humanSampleRate": 0.05, "demotionThreshold": 0.9, "driftWindow": 30
+  },
+  "rules": {
+    "inputs": [ { "name": "claimAmount", "feelType": "number" }, { "name": "priorClaims", "feelType": "number" } ],
+    "outputType": "string",
+    "rules": [
+      { "id": "R1", "tests": ["< 20000", "< 3"], "outcome": "\"STANDARD\"", "confidence": 0.93, "support": 40 }
+    ]
+  },
+  "disagreements": [
+    {
+      "userTaskKey": 2251799813685321,
+      "inputs": { "claimAmount": 812.5, "claimType": "glass" },
+      "humanDecision": "\"STANDARD\"",
+      "decidedBy": "bob",
+      "predicted": "\"FAST_TRACK\"",
+      "confidence": 0.95,
+      "ruleId": "R4",
+      "decidedAt": "2026-12-18T10:20:01.5Z"
+    }
+  ]
+}
+```
+
+- `policy` is `null` for a task that is observed but not configured.
+- `rules` are the challenger's rules exactly as they would be exported to DMN (`tests` in input order, `-` for "any"); `null` without a challenger.
+- Outcomes and decisions are literals: strings keep their JSON quotes.
+- `disagreements`: the 20 most recent, newest first.
+
+Errors: `404` if the task is neither configured nor ever observed; `400` if `{task}` is not `processId:elementId`.
+
+## POST /api/tasks/{task}/challengers
+
+Trains a new challenger version from every decision recorded so far. It starts in `SHADOW`. A previous non-graduated version is retired, and its shadow evidence does not carry over.
+
+```bash
+curl -u understudy:understudy -X POST http://localhost:8090/api/tasks/claim-triage:triage-claim/challengers
+```
+
+Response `201`: the challenger, in the same shape as `challenger` in the scorecard.
+
+| Status | When |
+|---|---|
+| 404 | No policy is configured for the task |
+| 409 | The current challenger is `GRADUATED` (demote first); fewer than `min-training-decisions` decisions; no decision has a complete, consistently typed set of inputs; another request trained the same task at the same moment |
+
+## GET /api/tasks/{task}/challenger.dmn
+
+The current challenger as a DMN 1.3 decision table, for review in Camunda Modeler. It can be fetched at any stage.
+
+```bash
+curl -u understudy:understudy -OJ http://localhost:8090/api/tasks/claim-triage:triage-claim/challenger.dmn
+```
+
+Response `200`, `application/xml`, `Content-Disposition: attachment; filename="understudy_claim_triage__triage_claim-v1.dmn"`.
+
+`404` if no challenger has been trained. The structure is described in [architecture](04-architecture.md#dmn-decision-table).
+
+## POST /api/tasks/{task}/graduation
+
+Checks readiness, reads the latest deployed version of the process from the cluster, and writes the proposal to `<output-dir>/<slug>/v<version>/`: rewritten process, child process, DMN and `GRADUATION.md`. Then marks the challenger `GRADUATED`. **Nothing is deployed.**
+
+```bash
+curl -u understudy:understudy -X POST http://localhost:8090/api/tasks/claim-triage:triage-claim/graduation
+```
+
+Response `201`:
+
+```json
+{
+  "task": { "processId": "claim-triage", "elementId": "triage-claim" },
+  "challengerVersion": 1,
+  "directory": "claim_triage__triage_claim/v1",
+  "processFile": "claim-triage.bpmn",
+  "childProcessFile": "understudy_process_claim_triage__triage_claim.bpmn",
+  "decisionFile": "understudy_claim_triage__triage_claim.dmn",
+  "reportFile": "GRADUATION.md",
+  "decisionId": "understudy_claim_triage__triage_claim",
+  "childProcessId": "understudy_process_claim_triage__triage_claim",
+  "deploymentHint": "Deploy understudy_claim_triage__triage_claim.dmn, understudy_process_claim_triage__triage_claim.bpmn and claim-triage.bpmn together in one deployment: ..."
+}
+```
+
+A `DEMOTED` challenger that meets the thresholds again can be graduated again with the same call.
+
+| Status | When |
+|---|---|
+| 404 | No policy; no challenger; the process is not deployed; the element id is not in the model |
+| 409 | Not ready (the `reasons` list the blockers); the challenger is not `SHADOW` or `DEMOTED`; the element cannot be graduated (not a user task, job worker-based user task, embedded form, not in this process); the process is deployed to several tenants; the status changed meanwhile |
+| 502 | The cluster could not be reached or rejected the call |
+
+## GET /api/tasks/{task}/graduation.zip
+
+The current challenger's proposal as a zip with one folder `<slug>-v<version>/` containing the four files.
+
+```bash
+curl -u understudy:understudy -OJ http://localhost:8090/api/tasks/claim-triage:triage-claim/graduation.zip
+```
+
+Response `200`, `application/zip`, file name `understudy-<slug>-v<version>.zip`.
+
+| Status | When |
+|---|---|
+| 404 | No challenger, or no proposal was generated for the current version |
+| 409 | Files of the proposal are missing (the `reasons` name them); demote and graduate again |
+
+## POST /api/tasks/{task}/graduation/deployment
+
+Deploys the DMN decision, the child process and the rewritten process **in one deployment**, from the files of the current graduated challenger. Use it after reviewing the proposal, or deploy the same three files with your own pipeline instead.
+
+```bash
+curl -u understudy:understudy -X POST http://localhost:8090/api/tasks/claim-triage:triage-claim/graduation/deployment
+```
+
+Response `201`:
+
+```json
+{
+  "deploymentKey": 2251799813690001,
+  "resources": [
+    { "type": "decision", "id": "understudy_claim_triage__triage_claim", "version": 1, "key": 2251799813690002 },
+    { "type": "process", "id": "understudy_process_claim_triage__triage_claim", "version": 1, "key": 2251799813690003 },
+    { "type": "process", "id": "claim-triage", "version": 2, "key": 2251799813690004 }
+  ]
+}
+```
+
+| Status | When |
+|---|---|
+| 404 | No challenger |
+| 409 | The challenger is not `GRADUATED`; proposal files are missing |
+| 502 | The cluster could not be reached or rejected the deployment |
+
+## POST /api/tasks/{task}/demotion
+
+The kill switch. From the next case on, the route worker sends every case of this task to a person. Nothing is redeployed. The challenger keeps predicting in shadow mode.
+
+Body: `{"reason": "..."}`. `reason` is required, not blank, at most 500 characters. It is stored as the challenger's status reason.
+
+```bash
+curl -u understudy:understudy -X POST \
+  -H "Content-Type: application/json" \
+  -d '{"reason":"Policy for young contracts changed on 1 Dec"}' \
+  http://localhost:8090/api/tasks/claim-triage:triage-claim/demotion
+```
+
+Response `200`: the challenger with `"status": "DEMOTED"` and your reason.
+
+| Status | When |
+|---|---|
+| 400 | Missing or invalid body |
+| 404 | No challenger |
+| 409 | The challenger is not `GRADUATED` |
+
+## Error format
+
+Every error is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem detail (`application/problem+json`). Messages are written for people. No stack traces or cluster internals are returned; those go to Understudy's log.
+
+```json
+{
+  "type": "about:blank",
+  "title": "Not possible right now",
+  "status": 409,
+  "detail": "Challenger v1 of claim-triage:triage-claim is not ready to graduate",
+  "instance": "/api/tasks/claim-triage:triage-claim/graduation",
+  "reasons": [
+    "needs 12 more confident shadow decisions (38 of 50)"
+  ]
+}
+```
+
+| Status | `title` | Extra properties |
+|---|---|---|
+| 400 | `Bad request` (for example a malformed task reference), `Invalid request` (a body that fails validation; `detail` names each invalid field), or Spring's default `Bad Request` (a missing or unreadable body) | |
+| 404 | `Not found` | |
+| 409 | `Not possible right now` | `reasons`: list of strings (may be empty) |
+| 500 | `Unexpected error` | |
+| 502 | `Camunda cluster error` | `camundaStatus`: the cluster's HTTP status, when there was one |
+
+Possible readiness `reasons`:
+
+- `challenger is GRADUATED; only SHADOW or DEMOTED challengers can graduate`
+- `needs N more confident shadow decisions (X of M)`
+- `confident agreement 93.1% is below the 95.0% threshold`

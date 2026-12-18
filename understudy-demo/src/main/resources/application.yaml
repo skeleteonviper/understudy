@@ -1,0 +1,24 @@
+# Understudy demo: claim-triage process + simulated claims team.
+# Every value can be overridden with an environment variable (shown in ${...}) or on the
+# command line, e.g. --demo.claims=50 --demo.drift=true.
+
+spring:
+  application:
+    name: understudy-demo
+  main:
+    # A one-shot simulation, not a service: no web server.
+    web-application-type: none
+
+camunda:
+  client:
+    mode: self-managed
+    rest-address: ${CAMUNDA_REST_ADDRESS:http://localhost:8080}
+    grpc-address: ${CAMUNDA_GRPC_ADDRESS:http://localhost:26500}
+    auth:
+      # The local docker/ environment leaves the API unprotected; set to basic or oidc for a
+      # secured cluster and provide the matching camunda.client.auth.* credentials.
+      method: ${CAMUNDA_AUTH_METHOD:none}
+
+# Simulation settings (demo.claims, demo.noise, demo.drift, demo.seed, demo.handlers,
+# demo.poll-interval, demo.idle-timeout, demo.max-attempts) default to the values documented
+# in dev.understudy.demo.DemoProperties.

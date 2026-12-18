@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <!-- Camunda 8.10's Java starter is built on Spring Boot 4.1 -->
+  <parent>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-parent</artifactId>
+    <version>4.1.3</version>
+    <relativePath/>
+  </parent>
+
+  <groupId>dev.understudy</groupId>
+  <artifactId>understudy-parent</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+  <packaging>pom</packaging>
+  <name>Understudy for Camunda 8 (parent)</name>
+  <description>
+    Shadow-mode graduation of human user tasks to DMN decisions in Camunda 8:
+    watch what people decide, learn a challenger, prove agreement, then graduate safely.
+  </description>
+
+  <licenses>
+    <license>
+      <name>Apache License, Version 2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0</url>
+    </license>
+  </licenses>
+
+  <modules>
+    <module>understudy-app</module>
+    <module>understudy-demo</module>
+  </modules>
+
+  <properties>
+    <java.version>21</java.version>
+    <camunda.version>8.10.13</camunda.version>
+    <!-- Overridable so parallel builds (e.g. CI shards) do not share one output folder -->
+    <understudy.build.dir>${project.basedir}/target</understudy.build.dir>
+  </properties>
+
+  <build>
+    <directory>${understudy.build.dir}</directory>
+  </build>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>io.camunda</groupId>
+        <artifactId>camunda-spring-boot-starter</artifactId>
+        <version>${camunda.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.camunda</groupId>
+        <artifactId>zeebe-bpmn-model</artifactId>
+        <version>${camunda.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.camunda</groupId>
+        <artifactId>zeebe-dmn</artifactId>
+        <version>${camunda.version}</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+</project>

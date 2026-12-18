@@ -1,0 +1,136 @@
+package dev.understudy.capture;
+
+import static dev.understudy.support.Fixtures.TASK;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import dev.understudy.capture.TaskEvent.Lifecycle;
+import dev.understudy.domain.ProcessContract;
+import io.camunda.client.api.CamundaFuture;
+import io.camunda.client.api.command.CompleteJobCommandStep1;
+import io.camunda.client.api.response.ActivatedJob;
+import io.camunda.client.api.response.UserTaskProperties;
+import io.camunda.client.api.search.enums.JobKind;
+import io.camunda.client.api.search.enums.ListenerEventType;
+import io.camunda.client.api.worker.JobClient;
+import java.util.HashMap;
+import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+class CaptureJobHandlerTest {
+
+  private final CaptureService capture = mock(CaptureService.class);
+  private final CaptureJobHandler handler = new CaptureJobHandler(capture);
+  private final JobClient client = mock(JobClient.class);
+  private final CompleteJobCommandStep1 complete = mock(CompleteJobCommandStep1.class);
+  private final ActivatedJob job = mock(ActivatedJob.class);
+
+  @BeforeEach
+  void listenerJob() {
+    UserTaskProperties userTask = mock(UserTaskProperties.class);
+    when(userTask.getUserTaskKey()).thenReturn(42L);
+    when(userTask.getAssignee()).thenReturn("dana");
+    Map<String, Object> variables = new HashMap<>();
+    variables.put("claimAmount", 500);
+    variables.put("claimType", null);
+
+    when(job.getKind()).thenReturn(JobKind.TASK_LISTENER);
+    when(job.getListenerEventType()).thenReturn(ListenerEventType.COMPLETING);
+    when(job.getUserTask()).thenReturn(userTask);
+    when(job.getBpmnProcessId()).thenReturn(TASK.processId());
+    when(job.getElementId()).thenReturn(TASK.elementId());
+    when(job.getProcessInstanceKey()).thenReturn(7L);
+    when(job.getCustomHeaders()).thenReturn(Map.of());
+    when(job.getVariablesAsMap()).thenReturn(variables);
+
+    when(client.newCompleteCommand(job)).thenReturn(complete);
+    when(complete.send()).thenReturn(mock(CamundaFuture.class));
+  }
+
+  @Test
+  void recordsTheEventAndCompletesTheListenerJobWithoutVariables() {
+    handler.handle(client, job);
+
+    ArgumentCaptor<TaskEvent> event = ArgumentCaptor.forClass(TaskEvent.class);
+    verify(capture).record(event.capture());
+    assertThat(event.getValue()).satisfies(recorded -> {
+      assertThat(recorded.lifecycle()).isEqualTo(Lifecycle.COMPLETING);
+      assertThat(recorded.task()).isEqualTo(TASK);
+      assertThat(recorded.userTaskKey()).isEqualTo(42L);
+      assertThat(recorded.processInstanceKey()).isEqualTo(7L);
+      assertThat(recorded.actor()).isEqualTo("dana");
+      assertThat(recorded.variables()).containsExactly(Map.entry("claimAmount", 500));
+    });
+    assertCompletedWithoutVariables();
+  }
+
+  @Test
+  void theTaskHeaderOfAGeneratedFallbackTaskTakesPrecedence() {
+    when(job.getElementId()).thenReturn("triage-claim-human");
+    when(job.getCustomHeaders()).thenReturn(Map.of(ProcessContract.HEADER_TASK, TASK.toString()));
+
+    handler.handle(client, job);
+
+    ArgumentCaptor<TaskEvent> event = ArgumentCaptor.forClass(TaskEvent.class);
+    verify(capture).record(event.capture());
+    assertThat(event.getValue().task()).isEqualTo(TASK);
+  }
+
+  @Test
+  void failsOpenWhenRecordingFails() {
+    doThrow(new IllegalStateException("database down")).when(capture).record(any());
+
+    handler.handle(client, job);
+
+    assertCompletedWithoutVariables();
+  }
+
+  @Test
+  void failsOpenOnAnInvalidTaskHeader() {
+    when(job.getCustomHeaders()).thenReturn(Map.of(ProcessContract.HEADER_TASK, "no-separator"));
+
+    handler.handle(client, job);
+
+    verifyNoInteractions(capture);
+    assertCompletedWithoutVariables();
+  }
+
+  @Test
+  void completesEventsItDoesNotObserveWithoutRecordingThem() {
+    when(job.getListenerEventType()).thenReturn(ListenerEventType.ASSIGNING);
+
+    handler.handle(client, job);
+
+    verifyNoInteractions(capture);
+    assertCompletedWithoutVariables();
+  }
+
+  @Test
+  void rejectsJobsThatAreNotUserTaskListenerJobs() {
+    when(job.getKind()).thenReturn(JobKind.BPMN_ELEMENT);
+    when(job.getType()).thenReturn("understudy-capture");
+
+    assertThatThrownBy(() -> handler.handle(client, job))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("reserved for Understudy's global user task listener")
+        .hasMessageContaining("BPMN_ELEMENT");
+    verifyNoInteractions(capture, client);
+  }
+
+  private void assertCompletedWithoutVariables() {
+    verify(complete).send();
+    verify(complete, never()).variables(anyMap());
+    verify(complete, never()).variable(anyString(), any());
+  }
+}

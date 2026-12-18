@@ -1,0 +1,97 @@
+# Local Camunda 8.10 environment for Understudy.
+#
+#   docker compose -f docker/docker-compose.yaml up -d                 # Camunda only
+#   docker compose -f docker/docker-compose.yaml --profile app up -d   # Camunda + Understudy
+#
+# Host ports default to Camunda's standard ones. If another stack already uses them, pick free
+# ports with environment variables (the containers keep their standard ports inside), e.g.
+#   CAMUNDA_REST_PORT=18080 CAMUNDA_GRPC_PORT=36500 CAMUNDA_MANAGEMENT_PORT=19600 \
+#     docker compose -f docker/docker-compose.yaml up -d
+# and point clients at http://localhost:18080 and http://localhost:36500.
+#
+#   CAMUNDA_REST_PORT        web apps + REST API   (default 8080)
+#   CAMUNDA_GRPC_PORT        gRPC                  (default 26500)
+#   CAMUNDA_MANAGEMENT_PORT  health and metrics    (default 9600)
+#   UNDERSTUDY_HOST_PORT     Understudy service    (default 8090)
+#   CAMUNDA_VERSION          camunda/camunda tag   (default 8.10.13)
+#
+# Based on the official Camunda 8.10 lightweight Docker Compose distribution: one Orchestration
+# Cluster container (Zeebe, Operate, Tasklist, Admin) with H2 as secondary storage. Connectors
+# are left out because nothing here needs them. Designed for local development, not production.
+#
+#   Operate / Tasklist / Admin   http://localhost:<CAMUNDA_REST_PORT>   (demo / demo)
+#   Orchestration Cluster API    http://localhost:<CAMUNDA_REST_PORT>/v2, gRPC localhost:<CAMUNDA_GRPC_PORT>
+#   Understudy (profile "app")   http://localhost:<UNDERSTUDY_HOST_PORT>
+#
+# The project name and container names are prefixed "understudy" so this stack never clashes
+# with other Camunda stacks on the same machine.
+
+name: understudy
+
+services:
+  # The orchestration image runs as uid 1001; a fresh named volume is owned by root.
+  camunda-data-init:
+    container_name: understudy-camunda-data-init
+    image: camunda/camunda:${CAMUNDA_VERSION:-8.10.13}
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c", "chown -R 1001:1001 /usr/local/camunda/camunda-data && chmod 775 /usr/local/camunda/camunda-data"]
+    volumes:
+      - camunda-data:/usr/local/camunda/camunda-data
+    network_mode: none
+    restart: "no"
+
+  orchestration:
+    container_name: understudy-orchestration
+    image: camunda/camunda:${CAMUNDA_VERSION:-8.10.13}
+    ports:
+      - "${CAMUNDA_REST_PORT:-8080}:8080"         # web apps + Orchestration Cluster REST API
+      - "${CAMUNDA_GRPC_PORT:-26500}:26500"       # gRPC (job workers)
+      - "${CAMUNDA_MANAGEMENT_PORT:-9600}:9600"   # management: health and metrics
+    mem_limit: 1g
+    restart: on-failure
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/9600 && echo -e \"GET /actuator/health/status HTTP/1.1\r\nHost: localhost\r\n\r\n\" >&3 && head -n 1 <&3 | grep -q \" 200 \"'"]
+      interval: 5s
+      retries: 30
+      start_period: 30s
+    volumes:
+      - camunda:/usr/local/camunda/data             # Zeebe state
+      - camunda-data:/usr/local/camunda/camunda-data # H2 secondary storage
+      - ./camunda/application.yaml:/usr/local/camunda/config/application.yaml:ro
+    networks: [understudy]
+    depends_on:
+      camunda-data-init:
+        condition: service_completed_successfully
+
+  understudy:
+    container_name: understudy-app
+    profiles: [app]
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: understudy:local
+    ports:
+      - "${UNDERSTUDY_HOST_PORT:-8090}:8090"
+    environment:
+      CAMUNDA_REST_ADDRESS: http://orchestration:8080
+      CAMUNDA_GRPC_ADDRESS: http://orchestration:26500
+      UNDERSTUDY_USER: ${UNDERSTUDY_USER:-understudy}
+      UNDERSTUDY_PASSWORD: ${UNDERSTUDY_PASSWORD:-understudy}
+      # Keep generated BPMN/DMN next to the database, in the persistent volume.
+      UNDERSTUDY_OUTPUTDIR: /app/data/output
+    volumes:
+      - understudy-data:/app/data
+    restart: on-failure
+    networks: [understudy]
+    depends_on:
+      orchestration:
+        condition: service_healthy
+
+networks:
+  understudy:
+    name: understudy
+
+volumes:
+  camunda:
+  camunda-data:
+  understudy-data:

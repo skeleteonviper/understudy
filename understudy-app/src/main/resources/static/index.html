@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Understudy for Camunda 8</title>
+  <link rel="stylesheet" href="app.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#detail">Skip to task details</a>
+
+  <header class="app-header">
+    <div>
+      <h1>Understudy</h1>
+      <p class="tagline">Shadow-mode graduation of Camunda 8 user tasks to DMN decisions</p>
+    </div>
+    <p class="refresh" id="refresh-state">Loading…</p>
+  </header>
+
+  <div id="error" class="alert" role="alert" hidden></div>
+  <div id="notice" class="notice" role="status" aria-live="polite"></div>
+
+  <main class="layout">
+    <section class="panel task-list" aria-labelledby="tasks-heading">
+      <h2 id="tasks-heading">User tasks</h2>
+      <p class="hint">Configured tasks first, then by decided volume.</p>
+      <ul id="tasks" class="tasks"></ul>
+    </section>
+
+    <section id="detail" class="panel detail" aria-labelledby="detail-heading" tabindex="-1">
+      <h2 id="detail-heading">Task details</h2>
+      <div id="detail-body">
+        <p class="empty">Select a user task to see its evidence, rules and actions.</p>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="confirm" class="dialog" aria-labelledby="confirm-title">
+    <form id="confirm-form" novalidate>
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-message"></p>
+      <div id="reason-field" class="field" hidden>
+        <label for="confirm-reason">Reason <span class="hint">(required, up to 500 characters)</span></label>
+        <textarea id="confirm-reason" name="reason" rows="3" maxlength="500"></textarea>
+        <p id="reason-error" class="field-error" hidden>Please give a reason.</p>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" id="confirm-cancel" class="button">Cancel</button>
+        <button type="submit" id="confirm-ok" class="button primary"></button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

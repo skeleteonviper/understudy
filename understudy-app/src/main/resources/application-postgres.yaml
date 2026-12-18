@@ -1,0 +1,6 @@
+# Activate with SPRING_PROFILES_ACTIVE=postgres for production use.
+spring:
+  datasource:
+    url: ${UNDERSTUDY_DB_URL:jdbc:postgresql://localhost:5432/understudy}
+    username: ${UNDERSTUDY_DB_USER:understudy}
+    password: ${UNDERSTUDY_DB_PASSWORD}
