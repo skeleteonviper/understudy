@@ -46,7 +46,13 @@ mvn verify -Dunderstudy.build.dir=target-ci
 
 The tests need no running cluster:
 
-- Repository tests use an in-memory H2 database in PostgreSQL mode with the real Flyway migrations (`support/TestDatabase`).
+- Repository tests use an in-memory H2 database in PostgreSQL mode with the real Flyway migrations (`support/TestDatabase`). To run them against a real PostgreSQL 17 instead (needs Docker; Testcontainers starts and removes the container), add `-Dunderstudy.test.database=postgres`:
+
+  ```bash
+  mvn verify -Dunderstudy.test.database=postgres
+  ```
+
+  CI runs the tests both ways on every pull request.
 - `DmnExporterParityTest` evaluates the generated DMN with `zeebe-dmn`, the DMN engine the Zeebe broker runs, and checks it decides exactly like the learned tree, including missing and wrongly typed inputs. Surefire opens `jdk.internal.misc` for it (see `understudy-app/pom.xml`).
 - `BpmnGraduatorTest` exercises the BPMN rewrite on sample models in `src/test/resources/graduation`; every generated file passes Zeebe's BPMN model and design-time validators before it is returned.
 

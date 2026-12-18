@@ -77,6 +77,12 @@
       <artifactId>zeebe-dmn</artifactId>
       <scope>test</scope>
     </dependency>
+    <!-- Runs the repository tests against a real PostgreSQL with -Dunderstudy.test.database=postgres -->
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers-postgresql</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>
