@@ -69,13 +69,13 @@ Prerequisites: Java 21, Maven 3.9, Docker (Docker Desktop on Windows and macOS).
 3. Start Understudy (dashboard and API on port 8090):
 
    ```bash
-   java -jar understudy-app/target/understudy-app-0.1.0-SNAPSHOT.jar
+   java -jar understudy-app/target/understudy-app-0.2.0-SNAPSHOT.jar
    ```
 
 4. In a second terminal, run the demo claims team (300 claims):
 
    ```bash
-   java -jar understudy-demo/target/understudy-demo-0.1.0-SNAPSHOT.jar
+   java -jar understudy-demo/target/understudy-demo-0.2.0-SNAPSHOT.jar
    ```
 
    Understudy trains the first challenger automatically once 60 decisions are recorded.
@@ -83,7 +83,7 @@ Prerequisites: Java 21, Maven 3.9, Docker (Docker Desktop on Windows and macOS).
 5. Run the demo again so the challenger can predict new tasks in shadow mode:
 
    ```bash
-   java -jar understudy-demo/target/understudy-demo-0.1.0-SNAPSHOT.jar --demo.claims=150
+   java -jar understudy-demo/target/understudy-demo-0.2.0-SNAPSHOT.jar --demo.claims=150
    ```
 
 6. Open the dashboard at <http://localhost:8090/> and sign in with `understudy` / `understudy`. Select `claim-triage:triage-claim`. When its stage is **Ready**, choose **Graduate**, review the proposal (**Download proposal**), then choose **Deploy**.
