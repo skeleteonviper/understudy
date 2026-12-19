@@ -7,10 +7,10 @@ How to monitor Understudy in production: the metrics it publishes, how to scrape
 | Endpoint | Login | Use |
 |---|---|---|
 | `/actuator/health` | none | Liveness and readiness probes |
-| `/actuator/prometheus` | API login | Every metric in the Prometheus text format |
-| `/actuator/metrics` | API login | The same metrics as JSON, one at a time (`/actuator/metrics/understudy.routes`) |
+| `/actuator/prometheus` | `VIEWER` role | Every metric in the Prometheus text format |
+| `/actuator/metrics` | `VIEWER` role | The same metrics as JSON, one at a time (`/actuator/metrics/understudy.routes`) |
 
-The metrics endpoints use the same HTTP Basic login as the API (`UNDERSTUDY_USER` / `UNDERSTUDY_PASSWORD`, see [configuration](05-configuration.md#service-settings)). They are not public on purpose: metric tags name your processes and tasks, and the counters show how much of your work is automated. Prometheus sends the login with `basic_auth`, so authentication costs nothing when scraping.
+The metrics endpoints need the `VIEWER` role. Give Prometheus a read-only account of its own (see [monitoring endpoints](05-configuration.md#monitoring-endpoints)). They are not public on purpose: metric tags name your processes and tasks, and the counters show how much of your work is automated. Prometheus sends the login with `basic_auth`, so authentication costs nothing when scraping.
 
 To keep the metrics off the port your users and ingress reach, move all Actuator endpoints to a separate management port with Spring Boot's standard setting. The login still applies there.
 
@@ -27,13 +27,13 @@ scrape_configs:
   - job_name: understudy
     metrics_path: /actuator/prometheus
     basic_auth:
-      username: understudy
+      username: monitoring
       password_file: /etc/prometheus/understudy-password
     static_configs:
       - targets: ["understudy-1:8090", "understudy-2:8090"]
 ```
 
-Prometheus uses the API credentials; keep the password in a file readable only by Prometheus (`password_file`), not in the scrape configuration.
+Keep the password of that account in a file readable only by Prometheus (`password_file`), not in the scrape configuration.
 
 ## Metrics
 

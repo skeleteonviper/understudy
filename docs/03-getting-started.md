@@ -366,6 +366,11 @@ Cause: the cluster has no global user task listener for Understudy, so no events
 - Browser: reload the page and sign in again. The browser caches Basic credentials per session; close all its windows to clear them.
 - curl: pass `-u user:password`. Without it every `/api/**` call returns 401.
 - If you set `UNDERSTUDY_USER` or `UNDERSTUDY_PASSWORD`, use those values; the defaults no longer apply.
+- Sign-in mode `oidc`: API clients send `Authorization: Bearer <token>`; when the dashboard's session has expired, reload the page to sign in again through the provider.
+
+### 403 Forbidden: "Your role does not allow this request"
+
+The account is a viewer, or has no role, and the request needs more. Changes (train, graduate, deploy, demote) need the operator role. The dashboard shows the signed-in account and its role in the header. See [sign-in and roles](05-configuration.md#sign-in-and-roles-understudysecurity).
 
 ### 403 Forbidden on a POST from another web page
 

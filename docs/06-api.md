@@ -1,6 +1,6 @@
 # 6. REST API
 
-Base URL: `http://localhost:8090` (see `UNDERSTUDY_PORT`). All endpoints are under `/api/tasks`. The dashboard uses exactly this API.
+Base URL: `http://localhost:8090` (see `UNDERSTUDY_PORT`). The endpoints are under `/api/tasks`, plus `/api/me` for the signed-in account. The dashboard uses exactly this API.
 
 `{task}` is the task reference `processId:elementId`, for example `claim-triage:triage-claim`. If an id contains characters that are special in URLs, percent-encode the whole reference.
 
@@ -16,24 +16,73 @@ Each state change is its own `POST` to a sub-resource, so every action a person 
 | GET | `/api/tasks/{task}/graduation.zip` | Download the proposal | 200 |
 | POST | `/api/tasks/{task}/graduation/deployment` | Deploy the proposal to the cluster | 201 |
 | POST | `/api/tasks/{task}/demotion` | Kill switch | 200 |
+| GET | `/api/me` | The signed-in account and its roles ([below](#get-apime)) | 200 |
 
 Examples use bash. On Windows PowerShell, type `curl.exe` instead of `curl`, and put JSON bodies in a file (`-d "@body.json"`) to avoid quoting issues.
 
 ## Authentication
 
-Every `/api/**` request needs HTTP Basic credentials (`UNDERSTUDY_USER` / `UNDERSTUDY_PASSWORD`, default `understudy` / `understudy`; change them outside local trials).
+How people and clients sign in depends on `understudy.security.mode` (see [configuration](05-configuration.md#sign-in-and-roles-understudysecurity)):
+
+| Mode | People (dashboard) | Scripts, CI, machine clients |
+|---|---|---|
+| `basic` (default) | The browser's HTTP Basic prompt | HTTP Basic credentials |
+| `oidc` | Sign-in through your OpenID Connect provider (Keycloak, Entra ID, Okta...), kept in a session cookie | A bearer JWT from the same provider |
+
+### Roles
+
+| Role | May |
+|---|---|
+| `VIEWER` | Read everything: every `GET` under `/api/**` and `/actuator/**` (scorecards, task details, DMN and proposal downloads), and open the dashboard |
+| `OPERATOR` | Everything a viewer may, plus every other request under `/api/**` and `/actuator/**`: train a challenger, graduate, deploy and demote |
+
+The rule follows the HTTP method, not a list of endpoints, so new endpoints are covered as they are added. In the endpoint table above, every `GET` needs `VIEWER` and every `POST` needs `OPERATOR`. The server checks every request; the dashboard only disables the actions a viewer may not take.
+
+In mode `basic`, the user from `UNDERSTUDY_USER` / `UNDERSTUDY_PASSWORD` (default `understudy` / `understudy`; change them outside local trials) is an operator, and `understudy.security.users` adds further users with their roles. In mode `oidc`, roles come from a claim of the provider's tokens.
 
 ```bash
 curl -u understudy:understudy http://localhost:8090/api/tasks
 ```
 
-- No session or cookie is created; send credentials with every request.
-- Without valid credentials the API answers `401 Unauthorized` with `WWW-Authenticate: Basic`.
+```bash
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8090/api/tasks
+```
+
+### GET /api/me
+
+Who is signed in and which roles they hold, including implied ones (an operator is also a viewer). Any signed-in account may call it, also one without a role, so the dashboard can explain what is missing.
+
+```bash
+curl -u understudy:understudy http://localhost:8090/api/me
+```
+
+```json
+{ "name": "understudy", "roles": ["VIEWER", "OPERATOR"] }
+```
+
+An account without a role gets `"roles": []` and `403` everywhere else.
+
+### Responses and rules
+
+- Without valid credentials the API answers `401 Unauthorized`: with `WWW-Authenticate: Basic` in mode `basic`, `WWW-Authenticate: Bearer` in mode `oidc`. In mode `oidc` the dashboard's pages redirect to the provider instead; `/api/**` and `/actuator/**` never redirect.
+- A request the role does not allow is refused with `403 Forbidden` and a problem detail (see [error format](#error-format)):
+
+  ```json
+  {
+    "type": "about:blank",
+    "title": "Forbidden",
+    "status": 403,
+    "detail": "Your role does not allow this request: reading needs the VIEWER role, changes need the OPERATOR role.",
+    "instance": "/api/tasks/claim-triage:triage-claim/graduation"
+  }
+  ```
+
 - A `POST` that a browser marks as cross-site (`Sec-Fetch-Site` other than `same-origin` or `none`) is refused with `403 Forbidden`. Clients that are not browsers, such as curl or a CI job, send no such header and are not affected.
-- Public without login: `/actuator/health` only. The dashboard and the metrics endpoints (`/actuator/prometheus`, `/actuator/metrics`, see [operations](09-operations.md)) need the same credentials. Opening the dashboard in a browser shows the browser's sign-in prompt, and its API calls reuse them.
+- Mode `basic` creates no session and sets no cookie; send credentials with every request.
+- Mode `oidc`: a signed-in browser session must send the CSRF token with every `POST`. Understudy sets it in the `XSRF-TOKEN` cookie; send its value in the `X-XSRF-TOKEN` header (the dashboard does this). Requests with a bearer token need no CSRF token and create no session.
+- Public without login: `/actuator/health` only. The metrics endpoints need `VIEWER` (see [operations](09-operations.md)). The dashboard needs a signed-in account, and its API calls reuse that sign-in.
 
-Use HTTPS in front of Understudy (a reverse proxy or ingress) outside localhost: Basic auth sends the password with every request.
-
+Use HTTPS in front of Understudy (a reverse proxy or ingress) outside localhost: Basic auth sends the password with every request, and the session cookie and tokens of mode `oidc` must not travel in clear text either.
 ## GET /api/tasks
 
 Scorecards of every configured task and every task ever observed. Configured tasks come first, then by decided volume.
@@ -299,6 +348,7 @@ Every error is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem det
 | Status | `title` | Extra properties |
 |---|---|---|
 | 400 | `Bad request` (for example a malformed task reference), `Invalid request` (a body that fails validation; `detail` names each invalid field), or Spring's default `Bad Request` (a missing or unreadable body) | |
+| 403 | `Forbidden`: the role does not allow the request, the CSRF token is missing or invalid (mode `oidc`), or a browser sent a cross-site change. `detail` says which | |
 | 404 | `Not found` | |
 | 409 | `Not possible right now` | `reasons`: list of strings (may be empty) |
 | 500 | `Unexpected error` | |

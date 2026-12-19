@@ -46,7 +46,7 @@ flowchart LR
 - **Evidence before change.** Graduation is refused (HTTP 409 with reasons) until the shadow evidence meets the configured thresholds.
 - **Minimal, reviewable BPMN diff.** Only the user task changes: it becomes a call activity with the same id. Flows, boundary events and layout stay as they were.
 - **People stay in the loop.** Audit sampling, automatic drift demotion, and a kill switch that takes effect on the next case.
-- **Dashboard and REST API.** Scorecards for every task, evidence, rules, disagreements and actions, protected by HTTP Basic auth.
+- **Dashboard and REST API.** Scorecards for every task, evidence, rules, disagreements and actions. Viewer and operator roles; HTTP Basic out of the box, or sign-in through your OpenID Connect provider (Keycloak, Entra ID, Okta) with bearer tokens for CI.
 - **Prometheus metrics.** Captures, capture failures, shadow agreement, routes, graduations and demotions, with sample alert rules. See [operations](docs/09-operations.md).
 
 ## Quickstart (about 10 minutes)
@@ -91,7 +91,7 @@ Prerequisites: Java 21, Maven 3.9, Docker (Docker Desktop on Windows and macOS).
 
 7. Run the demo once more. Confident claims are now decided by the DMN; the rest still reach the simulated team.
 
-The default credentials `understudy` / `understudy` are for local trials only. Set `UNDERSTUDY_USER` and `UNDERSTUDY_PASSWORD` for anything else.
+The default credentials `understudy` / `understudy` (an operator) are for local trials only. Set `UNDERSTUDY_USER` and `UNDERSTUDY_PASSWORD` for anything else, add read-only viewers, or sign in through your identity provider: see [sign-in and roles](docs/05-configuration.md#sign-in-and-roles-understudysecurity).
 
 ## Project structure
 
