@@ -8,9 +8,9 @@ Use any Spring Boot configuration source. The common ones:
 
 | Method | Example |
 |---|---|
-| Command line | `java -jar understudy-app-0.1.0-SNAPSHOT.jar --understudy.graduation.min-confidence=0.95` |
+| Command line | `java -jar understudy-app-0.2.0.jar --understudy.graduation.min-confidence=0.95` |
 | Environment variable | `UNDERSTUDY_GRADUATION_MINCONFIDENCE=0.95` |
-| Extra YAML file | `java -jar understudy-app-0.1.0-SNAPSHOT.jar --spring.config.additional-location=file:./understudy.yaml` |
+| Extra YAML file | `java -jar understudy-app-0.2.0.jar --spring.config.additional-location=file:./understudy.yaml` |
 
 Environment variable names follow Spring Boot's relaxed binding: upper case, `.` becomes `_`, and `-` is removed. For example `understudy.learning.max-depth` becomes `UNDERSTUDY_LEARNING_MAXDEPTH`.
 
@@ -288,7 +288,7 @@ camunda:
       token-url: https://identity.example.com/realms/camunda/protocol/openid-connect/token
 ```
 
-For Camunda 8 SaaS, the starter supports `camunda.client.mode: saas` with `camunda.client.auth.client-id`, `camunda.client.auth.client-secret`, `camunda.client.cloud.cluster-id` and `camunda.client.cloud.region`. Because Understudy's `application.yaml` sets the REST and gRPC addresses explicitly, also set `CAMUNDA_REST_ADDRESS` and `CAMUNDA_GRPC_ADDRESS` to your cluster's addresses. A tested SaaS guide is on the [roadmap](08-roadmap.md).
+For Camunda 8 SaaS, the starter supports `camunda.client.mode: saas` with `camunda.client.auth.client-id`, `camunda.client.auth.client-secret`, `camunda.client.cloud.cluster-id` and `camunda.client.cloud.region`. Because Understudy's `application.yaml` sets the REST and gRPC addresses and the auth method explicitly, also set `CAMUNDA_REST_ADDRESS`, `CAMUNDA_GRPC_ADDRESS` and `CAMUNDA_AUTH_METHOD=oidc`. The full setup, including the global listener and authorizations, is in [Camunda 8 SaaS](10-camunda-saas.md).
 
 See the [Camunda Spring Boot starter configuration](https://docs.camunda.io/docs/apis-tools/camunda-spring-boot-starter/configuration/) for all client settings.
 
@@ -375,7 +375,7 @@ Windows (PowerShell):
 $env:SPRING_PROFILES_ACTIVE = "postgres"
 $env:UNDERSTUDY_DB_URL = "jdbc:postgresql://db.example.com:5432/understudy"
 $env:UNDERSTUDY_DB_PASSWORD = "..."
-java -jar understudy-app/target/understudy-app-0.1.0-SNAPSHOT.jar
+java -jar understudy-app/target/understudy-app-0.2.0.jar
 ```
 
 macOS / Linux:
@@ -384,7 +384,7 @@ macOS / Linux:
 SPRING_PROFILES_ACTIVE=postgres \
 UNDERSTUDY_DB_URL=jdbc:postgresql://db.example.com:5432/understudy \
 UNDERSTUDY_DB_PASSWORD=... \
-  java -jar understudy-app/target/understudy-app-0.1.0-SNAPSHOT.jar
+  java -jar understudy-app/target/understudy-app-0.2.0.jar
 ```
 
 Use PostgreSQL whenever you run more than one replica: all replicas share the one database, which holds all of Understudy's state, graduation proposals included. Understudy writes no files of its own. See [scaling](04-architecture.md#scaling-and-production).

@@ -1,16 +1,12 @@
 # 8. Roadmap
 
-Understudy v0.1 covers the full loop for one kind of model (decision trees) on Self-Managed Camunda 8.10. These are the next steps we consider realistic, in rough order. None of them exists yet. Ideas and pull requests are welcome; see [CONTRIBUTING.md](../CONTRIBUTING.md).
+Understudy v0.2 covers the full loop for one kind of model (decision trees) on Self-Managed Camunda 8.10, with what production needs around it: several replicas, roles and single sign-on, metrics, audit evidence and a Helm chart. These are the next steps we consider realistic, in rough order. None of them exists yet. Ideas and pull requests are welcome; see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Near term
 
-### SaaS setup guide
+### SaaS validation
 
-A tested guide for Camunda 8 SaaS: client credentials, creating the global user task listener in the Admin UI or through the Orchestration Cluster API, and the authorizations Understudy needs. See [configuration](05-configuration.md#camunda-client) for what is known today.
-
-### Helm chart
-
-A chart to run Understudy next to the Camunda 8 Helm chart: PostgreSQL connection, secrets for credentials, at least two replicas, health probes.
+Run the [SaaS guide](10-camunda-saas.md) end to end against a live Camunda 8.10 SaaS cluster and resolve its steps marked "Unverified" (listener creation and the exact authorizations for task listener jobs).
 
 ## Medium term
 
@@ -24,7 +20,7 @@ Policies per tenant, observations and challengers kept per tenant, and graduatio
 
 ### Camunda Marketplace listing
 
-Publish Understudy on the [Camunda Marketplace](https://marketplace.camunda.com/) once the SaaS guide and Helm chart exist, so teams can find and install it.
+Publish Understudy on the [Camunda Marketplace](https://marketplace.camunda.com/), so teams can find and install it. Status: the listing text is ready in [marketplace-listing.md](marketplace-listing.md); submission pending.
 
 ## Also considered
 

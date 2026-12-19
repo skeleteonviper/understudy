@@ -5,7 +5,7 @@
 
 Understudy watches how people complete Camunda 8 user tasks, learns a decision model in shadow mode, measures how often it agrees with them on live work, and graduates the task to a DMN decision only when the evidence says it is safe.
 
-Status: v0.1 (early, working end to end). License: [Apache-2.0](LICENSE). Built for Camunda 8.10 (Orchestration Cluster, Java client, Spring Boot 4.2). It does not support Camunda 7.
+Status: v0.2 (early, working end to end; no production reference yet). License: [Apache-2.0](LICENSE). Built for Camunda 8.10 (Orchestration Cluster, Java client, Spring Boot 4.2). It does not support Camunda 7.
 
 ## The problem
 
@@ -70,13 +70,13 @@ Prerequisites: Java 21, Maven 3.9, Docker (Docker Desktop on Windows and macOS).
 3. Start Understudy (dashboard and API on port 8090):
 
    ```bash
-   java -jar understudy-app/target/understudy-app-0.1.0-SNAPSHOT.jar
+   java -jar understudy-app/target/understudy-app-0.2.0.jar
    ```
 
 4. In a second terminal, run the demo claims team (300 claims):
 
    ```bash
-   java -jar understudy-demo/target/understudy-demo-0.1.0-SNAPSHOT.jar
+   java -jar understudy-demo/target/understudy-demo-0.2.0.jar
    ```
 
    Understudy trains the first challenger automatically once 60 decisions are recorded.
@@ -84,7 +84,7 @@ Prerequisites: Java 21, Maven 3.9, Docker (Docker Desktop on Windows and macOS).
 5. Run the demo again so the challenger can predict new tasks in shadow mode:
 
    ```bash
-   java -jar understudy-demo/target/understudy-demo-0.1.0-SNAPSHOT.jar --demo.claims=150
+   java -jar understudy-demo/target/understudy-demo-0.2.0.jar --demo.claims=150
    ```
 
 6. Open the dashboard at <http://localhost:8090/> and sign in with `understudy` / `understudy`. Select `claim-triage:triage-claim`. When its stage is **Ready**, choose **Graduate**, review the proposal (**Download proposal**), then choose **Deploy**.
@@ -92,6 +92,21 @@ Prerequisites: Java 21, Maven 3.9, Docker (Docker Desktop on Windows and macOS).
 7. Run the demo once more. Confident claims are now decided by the DMN; the rest still reach the simulated team.
 
 The default credentials `understudy` / `understudy` (an operator) are for local trials only. Set `UNDERSTUDY_USER` and `UNDERSTUDY_PASSWORD` for anything else, add read-only viewers, or sign in through your identity provider: see [sign-in and roles](docs/05-configuration.md#sign-in-and-roles-understudysecurity).
+
+## Run in production
+
+- **Container image:** `ghcr.io/skeleteonviper/understudy` (linux/amd64 and linux/arm64), published for every release.
+- **Helm chart:** runs Understudy next to the Camunda 8 Helm chart, with PostgreSQL, two replicas and health probes. See the [chart README](charts/understudy/README.md).
+
+  ```bash
+  helm install understudy oci://ghcr.io/skeleteonviper/charts/understudy --version 0.2.0 \
+    --set database.url=jdbc:postgresql://postgres:5432/understudy \
+    --set secrets.existingSecret=understudy-credentials
+  ```
+
+- **Camunda 8 SaaS:** see [docs/10-camunda-saas.md](docs/10-camunda-saas.md).
+
+The image and chart are published by the release workflow from version 0.2.0 on.
 
 ## Project structure
 
@@ -118,6 +133,7 @@ understudy/
 │           ├── graduation/     Child process template
 │           └── static/         Dashboard (plain HTML, CSS, JS)
 ├── understudy-demo/            Demo: claim-triage process and a simulated claims team (not part of the product)
+├── charts/understudy/          Helm chart
 ├── docker/                     Local Camunda 8.10 via Docker Compose, with the global listener configured
 ├── Dockerfile                  Container image of the Understudy service
 └── docs/                       Documentation
@@ -136,6 +152,10 @@ understudy/
 | [07 Graduation and safety](docs/07-graduation-and-safety.md) | Readiness rules, evidence report, deployment, drift, kill switch, limitations |
 | [08 Roadmap](docs/08-roadmap.md) | Planned next steps |
 | [09 Operations](docs/09-operations.md) | Metrics, Prometheus scraping, alert rules |
+| [10 Camunda 8 SaaS](docs/10-camunda-saas.md) | API client, client settings, global listener and authorizations on SaaS |
+| [11 Performance](docs/11-performance.md) | Measured capture throughput and how to reproduce it |
+| [Helm chart](charts/understudy/README.md) | Installing on Kubernetes next to the Camunda 8 Helm chart, all values |
+| [Marketplace listing](docs/marketplace-listing.md) | Camunda Marketplace listing text (submission pending) |
 | [Contributing](CONTRIBUTING.md) | Build, tests, code standards, pull requests |
 
 ## License

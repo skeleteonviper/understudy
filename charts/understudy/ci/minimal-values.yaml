@@ -1,0 +1,6 @@
+# The smallest working configuration: the chart's defaults plus the required values.
+database:
+  url: jdbc:postgresql://postgres:5432/understudy
+  password: ci-database-password
+auth:
+  password: ci-understudy-password

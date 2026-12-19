@@ -5,7 +5,8 @@
 # or, together with a local Camunda 8.10:  docker compose -f docker/docker-compose.yaml --profile app up -d
 
 # ---- Build: compile and package understudy-app (tests run in CI, not in the image build) ----
-FROM maven:3.9-eclipse-temurin-21 AS build
+# The jar is the same on every CPU architecture, so a multi-arch build compiles it once, natively.
+FROM --platform=$BUILDPLATFORM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /build
 # The reactor reads every module's pom, so the demo pom is needed even though only the app is built.
 COPY pom.xml .

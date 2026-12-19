@@ -1,0 +1,178 @@
+# Default values for the Understudy chart. Every value is described in README.md and validated by
+# values.schema.json. Required for a working install: database.url, plus passwords (or
+# secrets.existingSecret) for the database and the Understudy login.
+
+replicaCount: 2
+
+image:
+  repository: ghcr.io/skeleteonviper/understudy
+  # Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# PostgreSQL that every replica shares (the chart always runs Understudy with Spring profile "postgres").
+database:
+  # JDBC URL, for example jdbc:postgresql://postgres.example.svc:5432/understudy
+  url: ""
+  username: understudy
+  # Ignored when secrets.existingSecret is set.
+  password: ""
+
+# Login for Understudy's own API and dashboard (HTTP Basic).
+auth:
+  username: understudy
+  # Ignored when secrets.existingSecret is set.
+  password: ""
+
+# Connection to the Camunda 8.10 Orchestration Cluster (camunda.client.* of the Camunda Spring Boot starter).
+camunda:
+  # self-managed or saas
+  mode: self-managed
+  # Orchestration Cluster REST API and gRPC gateway. The defaults match a Camunda 8 Helm release named
+  # "camunda" in the same namespace; check `kubectl get svc` for yours.
+  restAddress: http://camunda-zeebe-gateway:8080
+  grpcAddress: http://camunda-zeebe-gateway:26500
+  auth:
+    # none, basic or oidc
+    method: none
+    # basic: user name (its password goes in secrets)
+    username: ""
+    # oidc: client id, token URL, audience and optional scope (the client secret goes in secrets)
+    clientId: ""
+    tokenUrl: ""
+    audience: ""
+    scope: ""
+    # Ignored when secrets.existingSecret is set. Only the one matching auth.method is used.
+    password: ""
+    clientSecret: ""
+  # SaaS only: see docs/10-camunda-saas.md
+  cloud:
+    clusterId: ""
+    region: ""
+
+# Secret holding the sensitive values. With existingSecret set, the chart creates no Secret and reads the keys
+# below from that one; otherwise it creates one from database.password, auth.password, camunda.auth.password
+# and camunda.auth.clientSecret.
+secrets:
+  existingSecret: ""
+  keys:
+    databasePassword: database-password
+    authPassword: auth-password
+    camundaPassword: camunda-password
+    camundaClientSecret: camunda-client-secret
+
+# User tasks Understudy learns from (understudy.tasks). Empty keeps the image's default (the demo task).
+# A non-empty list replaces the default list entirely.
+tasks: []
+#  - process-id: refund-request
+#    element-id: approve-refund
+#    inputs: [amount, reason, customerSegment, ordersLastYear]
+#    outcome: refundApproved
+
+# Any further Spring Boot / Understudy settings, written as application.yaml content. Mounted as a file and
+# loaded with spring.config.additional-location, so it overrides the image's defaults.
+config: {}
+#  understudy:
+#    graduation:
+#      agreement-threshold: 0.97
+
+# Extra environment variables and sources, for settings the values above do not cover.
+extraEnv: []
+extraEnvFrom: []
+
+extraVolumes: []
+extraVolumeMounts: []
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  # Understudy does not call the Kubernetes API.
+  automountServiceAccountToken: false
+
+podAnnotations: {}
+podLabels: {}
+
+# Adds prometheus.io/* scrape annotations for /actuator/prometheus. The endpoint must be exposed by the
+# application (management.endpoints.web.exposure.include).
+metrics:
+  podAnnotations: false
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+service:
+  type: ClusterIP
+  port: 8090
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: understudy.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: understudy-tls
+  #    hosts: [understudy.example.com]
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    memory: 1Gi
+
+startupProbe:
+  httpGet:
+    path: /actuator/health/liveness
+    port: http
+  periodSeconds: 5
+  failureThreshold: 36
+livenessProbe:
+  httpGet:
+    path: /actuator/health/liveness
+    port: http
+  periodSeconds: 10
+  failureThreshold: 3
+readinessProbe:
+  httpGet:
+    path: /actuator/health/readiness
+    port: http
+  periodSeconds: 5
+  failureThreshold: 3
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 4
+  targetCPUUtilizationPercentage: 75
+
+terminationGracePeriodSeconds: 30
+priorityClassName: ""
+nodeSelector: {}
+tolerations: []
+affinity: {}
+topologySpreadConstraints: []

@@ -23,7 +23,7 @@ import tools.jackson.databind.json.JsonMapper;
 public final class TestDatabase implements AutoCloseable {
 
   /** The PostgreSQL major version Understudy is tested against. */
-  private static final String POSTGRES_IMAGE = "postgres:17-alpine";
+  public static final String POSTGRES_IMAGE = "postgres:17-alpine";
 
   private static final boolean POSTGRES = "postgres".equals(System.getProperty("understudy.test.database"));
 

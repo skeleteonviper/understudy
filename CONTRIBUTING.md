@@ -58,6 +58,15 @@ The tests need no running cluster:
 
 To try changes end to end, follow [getting started](docs/03-getting-started.md).
 
+The capture throughput test (`CaptureThroughputTest`) is skipped in normal builds; [performance](docs/11-performance.md) explains how to run it.
+
+The Helm chart in `charts/understudy` is linted, rendered and validated in CI (job "Helm chart") and installed on a kind cluster with the image CI built. Locally, with Helm installed:
+
+```bash
+helm lint charts/understudy --strict --values charts/understudy/ci/minimal-values.yaml
+helm template understudy charts/understudy --values charts/understudy/ci/full-values.yaml
+```
+
 ## Code standards
 
 - **Camunda 8 only.** Use the Camunda Java client (`io.camunda.client`) and the Orchestration Cluster API. No Camunda 7 APIs.
@@ -88,5 +97,13 @@ To try changes end to end, follow [getting started](docs/03-getting-started.md).
 4. Update the docs in `docs/` and the README when behaviour, settings or endpoints change.
 5. Describe what changed, why, and how you tested it. Mention any change to `ProcessContract`, the database schema or the API.
 6. A maintainer reviews. Address comments with new commits; they are squashed on merge.
+
+## Releasing (maintainers)
+
+1. In one commit on `main`, set the release version (for example `0.2.0`) in all three POMs (`mvn versions:set -DnewVersion=0.2.0 -DgenerateBackupPoms=false`) and as `version` and `appVersion` in `charts/understudy/Chart.yaml`.
+2. Tag that commit `v0.2.0` and push the tag. The release workflow (`.github/workflows/release.yml`) checks that the tag matches the POM and chart versions, runs `mvn verify`, pushes the image `ghcr.io/skeleteonviper/understudy:0.2.0` and `:latest` (amd64 and arm64), pushes the chart to `oci://ghcr.io/skeleteonviper/charts/understudy`, and creates a GitHub Release with generated notes, the service jar and the chart.
+3. Set the next development version (`0.3.0-SNAPSHOT`) in the POMs.
+
+The first time, make the `understudy` image and the `charts/understudy` package public in the GitHub package settings.
 
 By contributing you agree that your contribution is licensed under the [Apache License 2.0](LICENSE).
