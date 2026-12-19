@@ -2,6 +2,8 @@ package dev.understudy.demo;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.understudy.demo.CreditAnalyst.Assessment;
 import dev.understudy.demo.CreditAnalyst.Step;
 import io.camunda.zeebe.model.bpmn.Bpmn;
@@ -71,6 +73,18 @@ class LoanStoryTest {
       recommendations.add(step.assessment().recommendation());
     }
     assertThat(recommendations).containsExactly("APPROVE", "REFER", "REJECT");
+  }
+
+  @Test
+  void aModelCannotSkipTheMandatoryChecks() throws IOException {
+    JsonNode hasty = new ObjectMapper().readTree("""
+        {"tools": [], "reason": "Looks fine", "recommendation": "APPROVE", "risk": "LOW", "confidence": 99}""");
+
+    assertThat(ModelAnalyst.step(hasty, Map.of("credit-bureau", Map.of("creditScore", 720))))
+        .isEqualTo(Step.use("sanctions-screening"));
+    assertThat(ModelAnalyst.step(hasty, Map.of(
+        "credit-bureau", Map.of("creditScore", 720), "sanctions-screening", Map.of("listed", true))).assessment())
+        .extracting(Assessment::sanctionsHit).isEqualTo(true);
   }
 
   @Test

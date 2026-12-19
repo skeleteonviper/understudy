@@ -92,6 +92,8 @@ public record UnderstudyProperties(
    *
    * @param url base URL including the version, e.g. {@code http://localhost:11434/v1} for Ollama
    * @param apiKey sent as a bearer token; empty for none
+   * @param reasoningEffort sent as {@code reasoning_effort}, e.g. {@code none} to switch a model's thinking off; empty to
+   *     leave it to the model
    * @param maxTextLength longer texts are not read, and a person decides
    * @param parallel texts each replica reads at once
    */
@@ -99,6 +101,7 @@ public record UnderstudyProperties(
       @DefaultValue("") String url,
       @DefaultValue("") String model,
       @DefaultValue("") String apiKey,
+      @DefaultValue("") String reasoningEffort,
       @NotNull @DefaultValue("PT30S") Duration timeout,
       @Min(1) @DefaultValue("20000") int maxTextLength,
       @Min(1) @DefaultValue("4") int parallel) {

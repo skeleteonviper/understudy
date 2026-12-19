@@ -97,6 +97,7 @@ understudy:
 |---|---|---|
 | `url`, `model` | | Required when any task has `readings` |
 | `api-key` | none | Sent as a bearer token |
+| `reasoning-effort` | none | Sent as `reasoning_effort` when set. `none` switches off the thinking of models that think before they answer, which makes short questions many times faster |
 | `timeout` | `PT30S` | Longest wait for one answer |
 | `max-text-length` | `20000` | Longer texts are not read; a person decides |
 | `parallel` | `4` | Texts each replica reads at once |
@@ -481,5 +482,6 @@ The demo (`understudy-demo`) reads `demo.*` properties, set on its command line,
 | `demo.max-attempts` | `5` | Attempts per Camunda call when the cluster is briefly unavailable |
 | `demo.ai.url` | none | Base URL of an OpenAI-compatible API that plays the AI analyst of the `loans` story; without it a scripted stand-in does |
 | `demo.ai.model`, `demo.ai.api-key` | none | Model name and API key for it; pass the key as environment variable `DEMO_AI_APIKEY` |
+| `demo.ai.reasoning-effort` | none | `none` switches a model's thinking off; much faster |
 
 The demo also honours `CAMUNDA_REST_ADDRESS`, `CAMUNDA_GRPC_ADDRESS` and `CAMUNDA_AUTH_METHOD`.

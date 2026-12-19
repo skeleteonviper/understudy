@@ -57,6 +57,7 @@ understudy:
     url: ${UNDERSTUDY_READER_URL:}
     model: ${UNDERSTUDY_READER_MODEL:}
     api-key: ${UNDERSTUDY_READER_API_KEY:}
+    reasoning-effort: ${UNDERSTUDY_READER_REASONING_EFFORT:} # "none" switches a model's thinking off; much faster
 
   # Optional: the GitHub repository (owner/name) that graduation proposals are opened in as pull requests.
   git:

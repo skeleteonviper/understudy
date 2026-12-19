@@ -94,7 +94,7 @@ public class TextReader {
           .append(reading.question()).append(" Allowed answers: ").append(String.join(", ", allowed)).append('\n');
       schema.put(name, Map.of("type", "string", "enum", allowed));
     });
-    Map<String, Object> request = Map.of(
+    Map<String, Object> request = new LinkedHashMap<>(Map.of(
         "model", settings.model(),
         "temperature", 0,
         "messages", List.of(
@@ -107,7 +107,10 @@ public class TextReader {
                 "type", "object",
                 "properties", schema,
                 "required", List.copyOf(schema.keySet()),
-                "additionalProperties", false))));
+                "additionalProperties", false)))));
+    if (!settings.reasoningEffort().isBlank()) {
+      request.put("reasoning_effort", settings.reasoningEffort());
+    }
     try {
       String response = http.post()
           .uri(settings.url() + "/chat/completions")
