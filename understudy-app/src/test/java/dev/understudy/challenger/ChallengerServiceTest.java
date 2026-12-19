@@ -13,10 +13,14 @@ import dev.understudy.domain.ConflictException;
 import dev.understudy.domain.NotFoundException;
 import dev.understudy.domain.TaskRef;
 import dev.understudy.learning.DecisionTree.Verdict;
+import dev.understudy.learning.Example;
 import dev.understudy.support.Fixtures;
+import dev.understudy.support.Replicas;
+import dev.understudy.support.Replicas.Outcome;
 import dev.understudy.support.TestDatabase;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
@@ -69,6 +73,48 @@ class ChallengerServiceTest {
     assertThat(challengers.current(TASK)).get().extracting(Challenger::id).isEqualTo(second.id());
     assertThat(database.jdbc().sql("SELECT status FROM challenger WHERE id = :id").param("id", first.id())
         .query(String.class).single()).isEqualTo("RETIRED");
+  }
+
+  @Test
+  void firstChallengerTrainingNeverReplacesAChallenger() {
+    decideClaims(40);
+    Challenger first = challengers.train(TASK);
+
+    assertThat(challengers.trainFirst(TASK)).isEmpty();
+
+    assertThat(challengers.current(TASK)).contains(first);
+    assertThat(challengers.challenger(TASK, 2)).isEmpty();
+  }
+
+  @Test
+  void twoReplicasTrainingTheFirstChallengerAtOnceCreateExactlyOne() {
+    decideClaims(40);
+    Replicas replicas = new Replicas(database);
+    ChallengerService replica = replicaService(replicas);
+
+    List<Outcome<Optional<Challenger>>> outcomes = replicas.run(() -> replica.trainFirst(TASK));
+
+    assertThat(outcomes).allMatch(Outcome::succeeded);
+    assertThat(outcomes).filteredOn(outcome -> outcome.value().isPresent()).hasSize(1);
+    assertThat(challengerRows()).containsExactly("1 SHADOW");
+    assertThat(statusChangeCount()).isEqualTo(1);
+  }
+
+  @Test
+  void twoReplicasRetrainingAtOnceLeaveExactlyOneCurrentChallenger() {
+    decideClaims(40);
+    challengers.train(TASK);
+    Replicas replicas = new Replicas(database);
+    ChallengerService replica = replicaService(replicas);
+
+    List<Outcome<Challenger>> outcomes = replicas.run(() -> replica.train(TASK));
+
+    assertThat(outcomes).filteredOn(Outcome::succeeded).hasSize(1);
+    assertThat(outcomes).filteredOn(outcome -> !outcome.succeeded())
+        .singleElement()
+        .satisfies(lost -> assertThat(lost.failure()).isInstanceOf(ConflictException.class));
+    assertThat(challengerRows()).containsExactly("1 RETIRED", "2 SHADOW");
+    assertThat(statusChangeCount()).as("v1 trained and retired, v2 trained").isEqualTo(3);
   }
 
   @Test
@@ -125,6 +171,36 @@ class ChallengerServiceTest {
   @Test
   void demotingATaskWithoutChallengerIsNotFound() {
     assertThatThrownBy(() -> challengers.demote(TASK, "manual")).isInstanceOf(NotFoundException.class);
+  }
+
+  /**
+   * Challenger services of two replicas, each with its own connection and transaction. Both read
+   * the task's challengers, then meet, then write: the interleaving that would let two trainings
+   * both succeed if only the replicas' own checks guarded them.
+   */
+  private ChallengerService replicaService(Replicas replicas) {
+    ObservationRepository meetingObservations = new ObservationRepository(replicas.jdbc(), database.json()) {
+      @Override
+      public List<Example> decidedExamples(TaskRef task) {
+        replicas.meet();
+        return super.decidedExamples(task);
+      }
+    };
+    return new ChallengerService(
+        new ChallengerRepository(replicas.jdbc(), database.json()),
+        new PredictionRepository(replicas.jdbc(), database.json()),
+        meetingObservations,
+        Fixtures.properties(),
+        Fixtures.metrics());
+  }
+
+  private List<String> challengerRows() {
+    return database.jdbc().sql("SELECT version || ' ' || status FROM challenger ORDER BY version")
+        .query(String.class).list();
+  }
+
+  private long statusChangeCount() {
+    return database.jdbc().sql("SELECT COUNT(*) FROM challenger_status_change").query(Long.class).single();
   }
 
   /** Claims under 1000 approved, the rest reviewed: a rule the challenger can learn exactly. */

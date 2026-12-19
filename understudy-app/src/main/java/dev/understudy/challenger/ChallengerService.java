@@ -58,50 +58,91 @@ public class ChallengerService {
     return challengers.current(task);
   }
 
+  /** One version of the task's challengers, retired or not. */
+  public Optional<Challenger> challenger(TaskRef task, int version) {
+    return challengers.version(task, version);
+  }
+
   /**
    * Learns a new challenger version from every decision recorded so far and puts it in shadow
    * mode. The backtest trains on the older decisions and scores the newest ones, so the reported
    * numbers describe how the model does on decisions it has not seen.
    *
    * @throws NotFoundException when the task has no policy
-   * @throws ConflictException when the current challenger is graduated or there is too little data
+   * @throws ConflictException when the current challenger is graduated, there is too little data, or
+   *     a concurrent training (on any node) changed the task's challengers meanwhile
    */
   @Transactional
   public Challenger train(TaskRef task) {
-    TaskPolicy policy = properties.policy(task)
-        .orElseThrow(() -> new NotFoundException("No Understudy policy is configured for " + task));
+    TaskPolicy policy = policy(task);
     Optional<Challenger> previous = challengers.current(task);
     if (previous.filter(challenger -> challenger.status() == ChallengerStatus.GRADUATED).isPresent()) {
       throw new ConflictException(
           "Challenger v%d of %s is graduated: demote before retraining".formatted(previous.get().version(), task));
     }
+    Learned learned = learn(task, policy);
+    int version = challengers.nextVersion(task);
+    previous.ifPresent(old -> challengers.updateStatus(old, ChallengerStatus.RETIRED, "replaced by v" + version));
+    return save(task, version, learned)
+        .orElseThrow(() -> new ConflictException(
+            "Challenger v%d of %s was just trained by another request".formatted(version, task)));
+  }
+
+  /**
+   * Trains the task's first challenger, unless it already has one. Every node's scheduler may call
+   * this at the same moment: only version 1 is ever inserted, never a replacement, and the database
+   * accepts it once, so a node that loses the race neither creates a second challenger nor retires
+   * the one just trained.
+   *
+   * @return the new challenger, or empty when the task already had one or another node trained it first
+   * @throws NotFoundException when the task has no policy
+   * @throws ConflictException when there is too little data to learn from
+   */
+  @Transactional
+  public Optional<Challenger> trainFirst(TaskRef task) {
+    TaskPolicy policy = policy(task);
+    if (challengers.nextVersion(task) != 1) {
+      return Optional.empty();
+    }
+    return save(task, 1, learn(task, policy));
+  }
+
+  private TaskPolicy policy(TaskRef task) {
+    return properties.policy(task)
+        .orElseThrow(() -> new NotFoundException("No Understudy policy is configured for " + task));
+  }
+
+  private Learned learn(TaskRef task, TaskPolicy policy) {
     Learning learning = properties.learning();
     List<Example> examples = observations.decidedExamples(task);
     if (examples.size() < learning.minTrainingDecisions()) {
       throw new ConflictException("%s has %d decided tasks; training needs at least %d"
           .formatted(task, examples.size(), learning.minTrainingDecisions()));
     }
-
     DecisionTreeLearner learner = new DecisionTreeLearner(learning.maxDepth(), learning.minSamplesLeaf());
-    Backtest backtest;
-    DecisionTree tree;
     try {
-      backtest = Backtest.run(
+      Backtest backtest = Backtest.run(
           learner, examples, policy.inputs(), learning.holdoutFraction(), properties.graduation().minConfidence());
-      tree = learner.fit(examples, policy.inputs());
+      return new Learned(learner.fit(examples, policy.inputs()), backtest, examples.size());
     } catch (IllegalArgumentException unlearnable) {
       throw new ConflictException("Cannot learn a challenger for %s: %s".formatted(task, unlearnable.getMessage()));
     }
+  }
 
-    int version = challengers.nextVersion(task);
-    previous.ifPresent(old -> challengers.updateStatus(old, ChallengerStatus.RETIRED, "replaced by v" + version));
-    Challenger trained = challengers.insert(task, version, tree, backtest);
-    metrics.trained(task);
-    log.info(
-        "Trained challenger v{} of {} on {} decisions: {} rules over {}; backtest on the newest {}: agreement {},"
-            + " confident coverage {}, confident agreement {}",
-        version, task, examples.size(), tree.leaves().size(), tree.features().keySet(), backtest.testSize(),
-        percent(backtest.agreement()), percent(backtest.confidentCoverage()), percent(backtest.confidentAgreement()));
+  /** Empty when a concurrent training already claimed the version. */
+  private Optional<Challenger> save(TaskRef task, int version, Learned learned) {
+    DecisionTree tree = learned.tree();
+    Backtest backtest = learned.backtest();
+    Optional<Challenger> trained = challengers.insert(
+        task, version, tree, backtest, "trained on %d decisions".formatted(learned.examples()));
+    trained.ifPresent(challenger -> {
+      metrics.trained(task);
+      log.info(
+          "Trained challenger v{} of {} on {} decisions: {} rules over {}; backtest on the newest {}: agreement {},"
+              + " confident coverage {}, confident agreement {}",
+          version, task, learned.examples(), tree.leaves().size(), tree.features().keySet(), backtest.testSize(),
+          percent(backtest.agreement()), percent(backtest.confidentCoverage()), percent(backtest.confidentAgreement()));
+    });
     return trained;
   }
 
@@ -198,4 +239,7 @@ public class ChallengerService {
   static String percent(double ratio) {
     return String.format(Locale.ROOT, "%.1f%%", ratio * 100);
   }
+
+  /** A freshly learned model and the number of decisions it was learned from. */
+  private record Learned(DecisionTree tree, Backtest backtest, int examples) {}
 }

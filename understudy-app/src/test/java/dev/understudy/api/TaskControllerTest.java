@@ -224,7 +224,7 @@ class TaskControllerTest {
 
     authorized(post(TASK_PATH + "/graduation"))
         .andExpect(status().isCreated())
-        .andExpect(jsonPath("$.directory").value(TASK.slug() + "/v1"))
+        .andExpect(jsonPath("$.challengerVersion").value(1))
         .andExpect(jsonPath("$.decisionFile").value("understudy_" + TASK.slug() + ".dmn"))
         .andExpect(jsonPath("$.processFile").value("claim-triage.bpmn"))
         .andExpect(jsonPath("$.reportFile").value("GRADUATION.md"));

@@ -69,7 +69,7 @@ Check it in a browser: <http://localhost:8080/operate> and <http://localhost:808
 
 ## Step 3: Start Understudy
 
-Understudy connects to `http://localhost:8080` (REST) and `http://localhost:26500` (gRPC) by default. It stores its data in an H2 file under `./data` and writes graduation files to `./understudy-output`, both relative to the folder you start it from.
+Understudy connects to `http://localhost:8080` (REST) and `http://localhost:26500` (gRPC) by default. It stores its data, graduation files included, in an H2 file under `./data`, relative to the folder you start it from.
 
 Windows (PowerShell):
 
@@ -215,7 +215,7 @@ curl -u understudy:understudy http://localhost:8090/api/tasks/claim-triage:triag
 
 When the stage is **Ready**:
 
-1. Choose **Graduate**. Understudy reads the deployed `claim-triage` process from the cluster and writes four files to `understudy-output/claim_triage__triage_claim/v1/`:
+1. Choose **Graduate**. Understudy reads the deployed `claim-triage` process from the cluster and stores four files in its database as the proposal of challenger v1:
    - `claim-triage.bpmn`: the original process, with the user task replaced by a call activity of the same id;
    - `understudy_process_claim_triage__triage_claim.bpmn`: the generated child process;
    - `understudy_claim_triage__triage_claim.dmn`: the decision table;
@@ -277,7 +277,7 @@ Delete everything, including Camunda's data (`-v` removes the volumes):
 docker compose -f docker/docker-compose.yaml down -v
 ```
 
-To reset Understudy as well, delete the `data` and `understudy-output` folders in the folder you started it from. Reset both sides together: Understudy's records refer to Camunda's task keys.
+To reset Understudy as well, delete the `data` folder in the folder you started it from. Reset both sides together: Understudy's records refer to Camunda's task keys.
 
 ## Troubleshooting
 
