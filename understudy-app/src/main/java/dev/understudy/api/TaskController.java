@@ -6,6 +6,8 @@ import dev.understudy.graduation.GraduationProposal;
 import dev.understudy.graduation.GraduationService;
 import dev.understudy.graduation.GraduationService.Deployment;
 import dev.understudy.graduation.GraduationService.Download;
+import dev.understudy.metrics.UnderstudyMetrics;
+import dev.understudy.metrics.UnderstudyMetrics.Demotion;
 import dev.understudy.scorecard.ScorecardService;
 import dev.understudy.scorecard.TaskDetail;
 import dev.understudy.scorecard.TaskScorecard;
@@ -41,11 +43,17 @@ public class TaskController {
   private final ScorecardService scorecards;
   private final ChallengerService challengers;
   private final GraduationService graduation;
+  private final UnderstudyMetrics metrics;
 
-  public TaskController(ScorecardService scorecards, ChallengerService challengers, GraduationService graduation) {
+  public TaskController(
+      ScorecardService scorecards,
+      ChallengerService challengers,
+      GraduationService graduation,
+      UnderstudyMetrics metrics) {
     this.scorecards = scorecards;
     this.challengers = challengers;
     this.graduation = graduation;
+    this.metrics = metrics;
   }
 
   /** Why a person pulled a graduated task back; stored with the challenger's status. */
@@ -88,13 +96,19 @@ public class TaskController {
   @PostMapping("/{task}/graduation/deployment")
   @ResponseStatus(HttpStatus.CREATED)
   public Deployment deploy(@PathVariable String task) {
-    return graduation.deploy(TaskRef.parse(task));
+    TaskRef ref = TaskRef.parse(task);
+    Deployment deployment = graduation.deploy(ref);
+    metrics.deployed(ref);
+    return deployment;
   }
 
   /** The kill switch: every case goes to people again from the next one on. */
   @PostMapping("/{task}/demotion")
   public ChallengerView demote(@PathVariable String task, @Valid @RequestBody DemotionRequest request) {
-    return ChallengerView.of(challengers.demote(TaskRef.parse(task), request.reason().strip()));
+    TaskRef ref = TaskRef.parse(task);
+    ChallengerView demoted = ChallengerView.of(challengers.demote(ref, request.reason().strip()));
+    metrics.demoted(ref, Demotion.MANUAL);
+    return demoted;
   }
 
   private static ResponseEntity<byte[]> attachment(Download download, MediaType type) {

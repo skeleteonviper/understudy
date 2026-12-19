@@ -1,5 +1,7 @@
 // Understudy dashboard: a dependency-free ES module talking to Understudy's REST API on the same origin.
-// Every value from the API is inserted as text (never as HTML), and the browser's HTTP Basic prompt handles sign-in.
+// Every value from the API is inserted as text (never as HTML). Sign-in happens before the page loads (the browser's
+// HTTP Basic prompt or the OpenID Connect provider); the server checks every request, the page only hides what the
+// signed-in role may not do.
 
 const REFRESH_INTERVAL_MS = 5000;
 
@@ -12,7 +14,10 @@ const STAGE_LABELS = {
   DEMOTED: 'Demoted',
 };
 
+const ROLE_LABELS = { OPERATOR: 'Operator', VIEWER: 'Viewer' };
+
 const state = {
+  me: null,
   tasks: [],
   selected: selectionFromHash(),
   detail: null,
@@ -42,6 +47,10 @@ async function api(path, { method = 'GET', body } = {}) {
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
   }
+  const csrf = csrfToken();
+  if (method !== 'GET' && csrf) {
+    headers['X-XSRF-TOKEN'] = csrf;
+  }
   let response;
   try {
     response = await fetch(path, {
@@ -57,6 +66,12 @@ async function api(path, { method = 'GET', body } = {}) {
     throw new ApiError(response.status, await problemOf(response));
   }
   return response;
+}
+
+/** Sign-in mode "oidc" keeps a session, protected by a CSRF token Understudy sets as a cookie; changes echo it. */
+function csrfToken() {
+  const cookie = document.cookie.split('; ').find((entry) => entry.startsWith('XSRF-TOKEN='));
+  return cookie ? decodeURIComponent(cookie.slice('XSRF-TOKEN='.length)) : null;
 }
 
 async function problemOf(response) {
@@ -79,6 +94,16 @@ const taskPath = (id, suffix = '') => `/api/tasks/${encodeURIComponent(id)}${suf
 
 async function refresh() {
   try {
+    if (!state.me) {
+      state.me = await getJson('/api/me');
+      renderAccount();
+    }
+    if (state.me.roles.length === 0) {
+      throw new ApiError(403, {
+        title: 'No Understudy role',
+        detail: `${state.me.name} is signed in but has no Understudy role. Ask an administrator for the viewer or operator role.`,
+      });
+    }
     const tasks = await getJson('/api/tasks');
     const selected = state.selected;
     let detail = null;
@@ -164,6 +189,14 @@ function h(tag, props, ...children) {
     .filter((child) => child !== null && child !== undefined && child !== false)
     .map((child) => (child instanceof Node ? child : String(child))));
   return element;
+}
+
+const isOperator = () => state.me?.roles.includes('OPERATOR') ?? false;
+
+function renderAccount() {
+  const role = isOperator() ? 'OPERATOR' : state.me.roles[0];
+  document.getElementById('account').textContent =
+    `Signed in as ${state.me.name}${role ? ` · ${ROLE_LABELS[role] ?? role}` : ''}`;
 }
 
 function renderTasks() {
@@ -385,14 +418,21 @@ function actionBar(detail) {
   const graduatable = scorecard.stage === 'READY' || (scorecard.stage === 'DEMOTED' && scorecard.readiness?.ready);
   const hasProposal = challenger && (challenger.status === 'GRADUATED' || challenger.status === 'DEMOTED');
   const graduated = scorecard.stage === 'GRADUATED';
-  return h('div', { class: 'actions', role: 'group', 'aria-label': 'Actions' },
-    actionButton('train', 'Train challenger', !detail.policy || graduated, () => train(id, challenger)),
-    actionButton('dmn', 'Download DMN', !challenger, () => download(taskPath(id, '/challenger.dmn'), 'DMN downloaded.')),
-    actionButton('graduate', 'Graduate', !graduatable, () => graduate(id, challenger), 'primary'),
-    actionButton('proposal', 'Download proposal', !hasProposal,
-      () => download(taskPath(id, '/graduation.zip'), 'Graduation proposal downloaded.')),
-    actionButton('deploy', 'Deploy', !graduated, () => deploy(id, challenger)),
-    actionButton('demote', 'Demote', !graduated, () => demote(id, challenger), 'danger'));
+  // Changes need the operator role; viewers see them disabled and are told why.
+  const viewer = !isOperator();
+  return h('div', null,
+    h('div', { class: 'actions', role: 'group', 'aria-label': 'Actions' },
+      actionButton('train', 'Train challenger', viewer || !detail.policy || graduated, () => train(id, challenger)),
+      actionButton('dmn', 'Download DMN', !challenger, () => download(taskPath(id, '/challenger.dmn'), 'DMN downloaded.')),
+      actionButton('graduate', 'Graduate', viewer || !graduatable, () => graduate(id, challenger), 'primary'),
+      actionButton('proposal', 'Download proposal', !hasProposal,
+        () => download(taskPath(id, '/graduation.zip'), 'Graduation proposal downloaded.')),
+      actionButton('evidence', 'Download evidence', !challenger,
+        () => download(taskPath(id, '/evidence.zip'), 'Evidence pack downloaded.')),
+      actionButton('deploy', 'Deploy', viewer || !graduated, () => deploy(id, challenger)),
+      actionButton('demote', 'Demote', viewer || !graduated, () => demote(id, challenger), 'danger')),
+    viewer ? h('p', { class: 'hint' },
+      'You can view and download. Training, graduating, deploying and demoting need the operator role.') : null);
 }
 
 function actionButton(key, label, disabled, run, variant = '') {
@@ -453,7 +493,7 @@ async function graduate(id, challenger) {
     return null;
   }
   const proposal = await (await api(taskPath(id, '/graduation'), { method: 'POST' })).json();
-  return `Graduation proposal written to ${proposal.directory}. Review it, then deploy. ${proposal.deploymentHint}`;
+  return `Challenger v${proposal.challengerVersion} graduated. Download the proposal, review it, then deploy. ${proposal.deploymentHint}`;
 }
 
 async function deploy(id, challenger) {

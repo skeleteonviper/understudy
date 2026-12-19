@@ -5,7 +5,7 @@
 
 Understudy watches how people complete Camunda 8 user tasks, learns a decision model in shadow mode, measures how often it agrees with them on live work, and graduates the task to a DMN decision only when the evidence says it is safe.
 
-Status: v0.1 (early, working end to end). License: [Apache-2.0](LICENSE). Built for Camunda 8.10 (Orchestration Cluster, Java client, Spring Boot 4.2). It does not support Camunda 7.
+Status: v0.2 (early, working end to end; no production reference yet). License: [Apache-2.0](LICENSE). Built for Camunda 8.10 (Orchestration Cluster, Java client, Spring Boot 4.2). It does not support Camunda 7.
 
 ## The problem
 
@@ -46,7 +46,8 @@ flowchart LR
 - **Evidence before change.** Graduation is refused (HTTP 409 with reasons) until the shadow evidence meets the configured thresholds.
 - **Minimal, reviewable BPMN diff.** Only the user task changes: it becomes a call activity with the same id. Flows, boundary events and layout stay as they were.
 - **People stay in the loop.** Audit sampling, automatic drift demotion, and a kill switch that takes effect on the next case.
-- **Dashboard and REST API.** Scorecards for every task, evidence, rules, disagreements and actions, protected by HTTP Basic auth.
+- **Dashboard and REST API.** Scorecards for every task, evidence, rules, disagreements and actions. Viewer and operator roles; HTTP Basic out of the box, or sign-in through your OpenID Connect provider (Keycloak, Entra ID, Okta) with bearer tokens for CI.
+- **Prometheus metrics.** Captures, capture failures, shadow agreement, routes, graduations and demotions, with sample alert rules. See [operations](docs/09-operations.md).
 
 ## Quickstart (about 10 minutes)
 
@@ -69,13 +70,13 @@ Prerequisites: Java 21, Maven 3.9, Docker (Docker Desktop on Windows and macOS).
 3. Start Understudy (dashboard and API on port 8090):
 
    ```bash
-   java -jar understudy-app/target/understudy-app-0.2.0-SNAPSHOT.jar
+   java -jar understudy-app/target/understudy-app-0.2.0.jar
    ```
 
 4. In a second terminal, run the demo claims team (300 claims):
 
    ```bash
-   java -jar understudy-demo/target/understudy-demo-0.2.0-SNAPSHOT.jar
+   java -jar understudy-demo/target/understudy-demo-0.2.0.jar
    ```
 
    Understudy trains the first challenger automatically once 60 decisions are recorded.
@@ -83,14 +84,14 @@ Prerequisites: Java 21, Maven 3.9, Docker (Docker Desktop on Windows and macOS).
 5. Run the demo again so the challenger can predict new tasks in shadow mode:
 
    ```bash
-   java -jar understudy-demo/target/understudy-demo-0.2.0-SNAPSHOT.jar --demo.claims=150
+   java -jar understudy-demo/target/understudy-demo-0.2.0.jar --demo.claims=150
    ```
 
 6. Open the dashboard at <http://localhost:8090/> and sign in with `understudy` / `understudy`. Select `claim-triage:triage-claim`. When its stage is **Ready**, choose **Graduate**, review the proposal (**Download proposal**), then choose **Deploy**.
 
 7. Run the demo once more. Confident claims are now decided by the DMN; the rest still reach the simulated team.
 
-The default credentials `understudy` / `understudy` are for local trials only. Set `UNDERSTUDY_USER` and `UNDERSTUDY_PASSWORD` for anything else.
+The default credentials `understudy` / `understudy` (an operator) are for local trials only. Set `UNDERSTUDY_USER` and `UNDERSTUDY_PASSWORD` for anything else, add read-only viewers, or sign in through your identity provider: see [sign-in and roles](docs/05-configuration.md#sign-in-and-roles-understudysecurity).
 
 ## Run in production
 
@@ -121,6 +122,7 @@ understudy/
 │       │   ├── dmn/            Tree to decision rules to DMN 1.3
 │       │   ├── graduation/     BPMN rewrite, child process, report, deployment
 │       │   ├── routing/        Route worker for graduated processes
+│       │   ├── metrics/        Micrometer counters and gauges (Prometheus)
 │       │   ├── scorecard/      Read models for the API and dashboard
 │       │   ├── api/            REST API and error handling
 │       │   ├── config/         Properties, job workers, security
@@ -149,6 +151,7 @@ understudy/
 | [06 API](docs/06-api.md) | REST endpoints with curl examples and error format |
 | [07 Graduation and safety](docs/07-graduation-and-safety.md) | Readiness rules, evidence report, deployment, drift, kill switch, limitations |
 | [08 Roadmap](docs/08-roadmap.md) | Planned next steps |
+| [09 Operations](docs/09-operations.md) | Metrics, Prometheus scraping, alert rules |
 | [10 Camunda 8 SaaS](docs/10-camunda-saas.md) | API client, client settings, global listener and authorizations on SaaS |
 | [11 Performance](docs/11-performance.md) | Measured capture throughput and how to reproduce it |
 | [Helm chart](charts/understudy/README.md) | Installing on Kubernetes next to the Camunda 8 Helm chart, all values |

@@ -82,9 +82,6 @@ spec:
             # Kubernetes probes; Spring Boot turns these groups on by itself only when it detects Kubernetes.
             - name: MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED
               value: "true"
-            # The root file system is read-only: graduation files go to the pod's scratch volume.
-            - name: UNDERSTUDY_OUTPUTDIR
-              value: /app/data/output
             - name: CAMUNDA_CLIENT_MODE
               value: {{ .Values.camunda.mode | quote }}
             - name: CAMUNDA_REST_ADDRESS
@@ -159,8 +156,6 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
-            - name: data
-              mountPath: /app/data
             {{- if $config }}
             - name: config
               mountPath: /etc/understudy
@@ -171,8 +166,6 @@ spec:
             {{- end }}
       volumes:
         - name: tmp
-          emptyDir: {}
-        - name: data
           emptyDir: {}
         {{- if $config }}
         - name: config

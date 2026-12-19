@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 
 import dev.understudy.capture.TaskEvent.Lifecycle;
 import dev.understudy.domain.ProcessContract;
+import dev.understudy.support.Fixtures;
 import io.camunda.client.api.CamundaFuture;
 import io.camunda.client.api.command.CompleteJobCommandStep1;
 import io.camunda.client.api.response.ActivatedJob;
@@ -22,6 +23,7 @@ import io.camunda.client.api.response.UserTaskProperties;
 import io.camunda.client.api.search.enums.JobKind;
 import io.camunda.client.api.search.enums.ListenerEventType;
 import io.camunda.client.api.worker.JobClient;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,7 +33,8 @@ import org.mockito.ArgumentCaptor;
 class CaptureJobHandlerTest {
 
   private final CaptureService capture = mock(CaptureService.class);
-  private final CaptureJobHandler handler = new CaptureJobHandler(capture);
+  private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+  private final CaptureJobHandler handler = new CaptureJobHandler(capture, Fixtures.metrics(registry));
   private final JobClient client = mock(JobClient.class);
   private final CompleteJobCommandStep1 complete = mock(CompleteJobCommandStep1.class);
   private final ActivatedJob job = mock(ActivatedJob.class);
@@ -72,7 +75,22 @@ class CaptureJobHandlerTest {
       assertThat(recorded.actor()).isEqualTo("dana");
       assertThat(recorded.variables()).containsExactly(Map.entry("claimAmount", 500));
     });
+    assertThat(registry.get("understudy.capture.events")
+        .tags("process", "claim-triage", "element", "triage-claim", "event", "completing").counter().count())
+        .isEqualTo(1);
     assertCompletedWithoutVariables();
+  }
+
+  @Test
+  void countsTasksWithoutAPolicyUnderOneSharedTagSoTheyAddNoSeries() {
+    when(job.getBpmnProcessId()).thenReturn("onboarding");
+    when(job.getElementId()).thenReturn("review-documents");
+
+    handler.handle(client, job);
+
+    assertThat(registry.get("understudy.capture.events")
+        .tags("process", "unconfigured", "element", "unconfigured", "event", "completing").counter().count())
+        .isEqualTo(1);
   }
 
   @Test
@@ -93,6 +111,8 @@ class CaptureJobHandlerTest {
 
     handler.handle(client, job);
 
+    assertThat(registry.get("understudy.capture.failures").tags("event", "completing").counter().count()).isEqualTo(1);
+    assertThat(registry.find("understudy.capture.events").counters()).isEmpty();
     assertCompletedWithoutVariables();
   }
 
@@ -103,6 +123,7 @@ class CaptureJobHandlerTest {
     handler.handle(client, job);
 
     verifyNoInteractions(capture);
+    assertThat(registry.get("understudy.capture.failures").tags("event", "completing").counter().count()).isEqualTo(1);
     assertCompletedWithoutVariables();
   }
 

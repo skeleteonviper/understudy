@@ -1,6 +1,6 @@
 # 5. Configuration
 
-Understudy is a Spring Boot application. Its defaults are in `understudy-app/src/main/resources/application.yaml`. Every `understudy.*` setting is bound to `UnderstudyProperties` and validated at startup: an invalid value stops the service with a message that names the property.
+Understudy is a Spring Boot application. Its defaults are in `understudy-app/src/main/resources/application.yaml`. Every `understudy.*` setting is bound to `UnderstudyProperties` (sign-in settings to `UnderstudySecurityProperties`) and validated at startup: an invalid value stops the service with a message that names the property.
 
 ## How to change settings
 
@@ -8,9 +8,9 @@ Use any Spring Boot configuration source. The common ones:
 
 | Method | Example |
 |---|---|
-| Command line | `java -jar understudy-app-0.2.0-SNAPSHOT.jar --understudy.graduation.min-confidence=0.95` |
+| Command line | `java -jar understudy-app-0.2.0.jar --understudy.graduation.min-confidence=0.95` |
 | Environment variable | `UNDERSTUDY_GRADUATION_MINCONFIDENCE=0.95` |
-| Extra YAML file | `java -jar understudy-app-0.2.0-SNAPSHOT.jar --spring.config.additional-location=file:./understudy.yaml` |
+| Extra YAML file | `java -jar understudy-app-0.2.0.jar --spring.config.additional-location=file:./understudy.yaml` |
 
 Environment variable names follow Spring Boot's relaxed binding: upper case, `.` becomes `_`, and `-` is removed. For example `understudy.learning.max-depth` becomes `UNDERSTUDY_LEARNING_MAXDEPTH`.
 
@@ -86,26 +86,175 @@ How these are used is explained in [graduation and safety](07-graduation-and-saf
 | `capture-job-type` | `understudy-capture` | Job type of the cluster's global user task listener. Must match the listener's `type`. |
 | `route-job-type` | `understudy-route` | Job type written into the route step of generated BPMN. Changing it does not update processes already graduated. |
 
-## Output (`understudy.output-dir`)
-
-| Property | Default | Meaning |
-|---|---|---|
-| `output-dir` | `./understudy-output` | Where graduation proposals are written, one folder per task and challenger version. Relative to the working directory. |
-
-The Docker Compose service sets it to `/app/data/output` (`UNDERSTUDY_OUTPUTDIR`), inside the persistent volume.
-
 ## Service settings
 
 | Property | Environment variable | Default | Meaning |
 |---|---|---|---|
 | `server.port` | `UNDERSTUDY_PORT` | `8090` | HTTP port of the API and dashboard |
-| `spring.security.user.name` | `UNDERSTUDY_USER` | `understudy` | API and dashboard user |
+| `spring.security.user.name` | `UNDERSTUDY_USER` | `understudy` | The operator in sign-in mode `basic` ([roles](#sign-in-and-roles-understudysecurity)) |
 | `spring.security.user.password` | `UNDERSTUDY_PASSWORD` | `understudy` | Its password. **Change it** for anything beyond a local trial. |
 | `spring.datasource.url` | `UNDERSTUDY_DB_URL` | H2 file `./data/understudy` | JDBC URL |
 | `spring.datasource.username` | `UNDERSTUDY_DB_USER` | `sa` | Database user |
 | `spring.datasource.password` | `UNDERSTUDY_DB_PASSWORD` | empty | Database password |
 
-Actuator exposes `health` and `info` over HTTP. `/actuator/health` is public; `/actuator/info` requires authentication.
+Actuator exposes `health`, `info`, `metrics` and `prometheus` over HTTP. `/actuator/health` is public; the others need the `VIEWER` role ([monitoring](#monitoring-endpoints)). The metrics are listed in [operations](09-operations.md).
+
+## Sign-in and roles (`understudy.security`)
+
+Understudy has two roles. `VIEWER` reads everything (the dashboard, every `GET` under `/api/**` and `/actuator/**`). `OPERATOR` may also change state: train challengers, graduate, deploy and demote. An operator is always a viewer too. Which request needs which role is listed in [API](06-api.md#authentication).
+
+| Property | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `understudy.security.mode` | `UNDERSTUDY_SECURITY_MODE` | `basic` | `basic`: HTTP Basic users configured here, no session, no cookie. `oidc`: people sign in through an OpenID Connect provider, machine clients send bearer JWTs. Any other value stops startup. |
+
+### Mode `basic`: users
+
+The default mode needs no configuration: the user from `spring.security.user` (`UNDERSTUDY_USER` / `UNDERSTUDY_PASSWORD`, see [service settings](#service-settings)) is an `OPERATOR`. Add more users, for example read-only colleagues or a monitoring account, under `understudy.security.users`:
+
+| Property | Required | Meaning |
+|---|---|---|
+| `name` | yes | User name. Must differ from `spring.security.user.name` and from the other users. |
+| `password` | yes | The password with its encoding id in front: `{bcrypt}$2a$...` (recommended) or `{noop}plain-text` (local trials only). A password without an encoding id stops startup; the message names the user, never the password. |
+| `roles` | yes, at least one | `VIEWER`, `OPERATOR` |
+
+```yaml
+understudy:
+  security:
+    users:
+      - name: alice
+        password: "{bcrypt}$2y$12$...the hash of alice's password..."
+        roles: [OPERATOR]
+      - name: monitoring
+        password: "{bcrypt}$2y$12$...the hash of the monitoring password..."
+        roles: [VIEWER]
+```
+
+Quote the password in YAML: a value starting with `{` would otherwise be read as a map. Create a bcrypt hash with Apache's `htpasswd` (on Docker: `docker run --rm httpd:2.4-alpine htpasswd ...`) and drop the leading `:` of its output:
+
+```bash
+htpasswd -nbBC 12 "" 'choose-a-long-password'
+```
+
+As for tasks, a list from a higher-priority source replaces the whole list, so keep all users in one place. With environment variables, number them: `UNDERSTUDY_SECURITY_USERS_0_NAME`, `UNDERSTUDY_SECURITY_USERS_0_PASSWORD`, `UNDERSTUDY_SECURITY_USERS_0_ROLES`, then `_1_`, and so on.
+
+### Mode `oidc`: enterprise sign-in
+
+Set `understudy.security.mode: oidc`. Understudy then uses two standard Spring Boot features, configured with their usual `spring.security.oauth2.*` properties:
+
+- **Dashboard:** opening it redirects people to the provider's login page (OpenID Connect authorization code flow with PKCE). Their sign-in is kept in a session cookie; changes are protected by a CSRF token (`XSRF-TOKEN` cookie, echoed by the dashboard in the `X-XSRF-TOKEN` header). Configure one client registration under `spring.security.oauth2.client`.
+- **API clients** (CI jobs, scripts, monitoring) send `Authorization: Bearer <JWT>` from the same provider, typically obtained with the client credentials flow. These requests stay stateless and need no CSRF token. Configure `spring.security.oauth2.resourceserver.jwt`.
+
+`spring.security.user` and `understudy.security.users` are not used in this mode. Roles come from a claim of the tokens: the ID token and user info for people, the access token for API clients.
+
+| Property (`understudy.security.oidc.*`) | Default | Meaning |
+|---|---|---|
+| `roles-claim` | `roles` | Claim listing the account's roles or groups. A list, or a string of space-separated values. A nested claim is written as a path, for example `realm_access.roles`; a claim whose name contains dots (such as `https://example.com/roles`) is matched by its full name first. |
+| `viewer-values` | `understudy-viewer` | Claim values that grant `VIEWER` (comma-separated or a YAML list) |
+| `operator-values` | `understudy-operator` | Claim values that grant `OPERATOR` |
+| `user-name-claim` | `preferred_username` | Claim shown as the user's name in the dashboard and `/api/me`. Tokens without it show `sub`. |
+
+An account whose claim has none of these values can sign in but gets no role: the dashboard tells it so, and every other request is refused with `403`.
+
+#### Worked example: Keycloak
+
+Assume Keycloak at `https://login.example.com`, realm `camunda`, and Understudy at `https://understudy.example.com`. In the Keycloak admin console:
+
+1. **Roles.** Realm roles → create `understudy-viewer` and `understudy-operator`. Assign them to users or, better, to groups.
+2. **A client scope that carries them.** Client scopes → Create client scope `understudy`, type *Default*, protocol OpenID Connect. In its Mappers tab add:
+   - *By configuration → User Realm Role*: name `understudy roles`, Multivalued on, Token Claim Name `roles`, Add to ID token, Add to access token and Add to userinfo on.
+   - *By configuration → Audience*: name `understudy audience`, Included Client Audience `understudy`, Add to access token on.
+3. **The dashboard's client.** Clients → Create client `understudy`: OpenID Connect, Client authentication on, Standard flow on, Valid redirect URIs `https://understudy.example.com/login/oauth2/code/keycloak`. In its Client scopes tab, add the `understudy` scope as *Default*. Copy the client secret from the Credentials tab.
+4. **A client for CI (optional).** Clients → Create client `understudy-ci`: Client authentication on, Standard flow off, Service accounts roles on. Add the `understudy` scope as *Default*, and in Service accounts roles assign `understudy-operator` (or `understudy-viewer` for read-only monitoring).
+
+Understudy's configuration, for example in an extra YAML file:
+
+```yaml
+understudy:
+  security:
+    mode: oidc
+    oidc:
+      roles-claim: roles
+      viewer-values: [understudy-viewer]
+      operator-values: [understudy-operator]
+
+spring:
+  security:
+    oauth2:
+      client:
+        registration:
+          keycloak:                    # the registration id; part of the redirect URI
+            client-id: understudy
+            client-secret: ${UNDERSTUDY_OIDC_CLIENT_SECRET}
+            authorization-grant-type: authorization_code
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
+            scope: openid, profile
+        provider:
+          keycloak:
+            issuer-uri: https://login.example.com/realms/camunda
+      resourceserver:
+        jwt:
+          issuer-uri: https://login.example.com/realms/camunda
+          audiences: understudy        # refuse tokens issued for other clients of the realm
+
+server:
+  forward-headers-strategy: framework  # behind a TLS-terminating proxy: https redirect URIs, secure cookies
+```
+
+A CI job then calls the API with a token of `understudy-ci`:
+
+```bash
+TOKEN=$(curl -s -d grant_type=client_credentials -d client_id=understudy-ci -d "client_secret=$CI_SECRET" \
+  https://login.example.com/realms/camunda/protocol/openid-connect/token | jq -r .access_token)
+curl -H "Authorization: Bearer $TOKEN" https://understudy.example.com/api/tasks
+```
+
+Using Keycloak's built-in realm roles claim instead of a mapper also works: set `roles-claim: realm_access.roles`. Keycloak puts that claim in access tokens only, so turn on *Add to ID token* for the *realm roles* mapper of the `roles` client scope as well, or people signing in to the dashboard get no role.
+
+#### Microsoft Entra ID
+
+- Register an application with a *Web* redirect URI `https://understudy.example.com/login/oauth2/code/entra` and a client secret.
+- Under *App roles*, create two roles with the values `Understudy.Viewer` and `Understudy.Operator`, allowed for *Users/Groups* and *Applications*. Assign people or groups in *Enterprise applications → Users and groups*; grant a CI application the role as an application permission (*API permissions*, then admin consent). Entra puts assigned app roles in the `roles` claim of the ID token and of the CI application's access token. Prefer app roles to the `groups` claim, which contains object ids and is left out for accounts in many groups.
+- Under *Expose an API*, set the Application ID URI (for example `api://<client-id>`). In the *Manifest*, set the access token version to 2 (`api.requestedAccessTokenVersion`, or `accessTokenAcceptedVersion` in the older manifest format), so access tokens carry the v2.0 issuer and the client id as audience.
+
+```yaml
+understudy:
+  security:
+    mode: oidc
+    oidc:
+      viewer-values: [Understudy.Viewer]
+      operator-values: [Understudy.Operator]
+spring:
+  security:
+    oauth2:
+      client:
+        registration:
+          entra:
+            client-id: <client-id>
+            client-secret: ${UNDERSTUDY_OIDC_CLIENT_SECRET}
+            authorization-grant-type: authorization_code
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
+            scope: openid, profile
+        provider:
+          entra:
+            issuer-uri: https://login.microsoftonline.com/<tenant-id>/v2.0
+      resourceserver:
+        jwt:
+          issuer-uri: https://login.microsoftonline.com/<tenant-id>/v2.0
+          audiences: <client-id>
+```
+
+CI requests a token with `scope=api://<client-id>/.default`. Okta and other providers work the same way; Okta usually delivers group names in a `groups` claim (`roles-claim: groups`).
+
+#### Operating notes
+
+- The provider must be reachable when Understudy starts: Spring Boot reads its configuration from `issuer-uri`.
+- Always set `audiences`. Without it, any valid token from the same issuer is accepted, also one issued for another application.
+- Sessions are kept in memory by each replica and end after `server.servlet.session.timeout` (default 30 minutes) of inactivity or when the browser closes; the dashboard then signs in again through the provider. With several replicas behind a load balancer, enable sticky sessions. API clients with bearer tokens are not affected.
+- There is no sign-out button: signing out at the provider and closing the browser ends access.
+
+### Monitoring endpoints
+
+Every Actuator endpoint except `/actuator/health` needs `VIEWER`. Give a metrics scraper its own read-only account instead of a person's or an operator's: in mode `basic` a user with `roles: [VIEWER]` (the scraper sends HTTP Basic credentials), in mode `oidc` a client credentials client holding only the viewer value (the scraper's OAuth 2 support fetches the token).
 
 ## Camunda client
 
@@ -226,7 +375,7 @@ Windows (PowerShell):
 $env:SPRING_PROFILES_ACTIVE = "postgres"
 $env:UNDERSTUDY_DB_URL = "jdbc:postgresql://db.example.com:5432/understudy"
 $env:UNDERSTUDY_DB_PASSWORD = "..."
-java -jar understudy-app/target/understudy-app-0.2.0-SNAPSHOT.jar
+java -jar understudy-app/target/understudy-app-0.2.0.jar
 ```
 
 macOS / Linux:
@@ -235,10 +384,10 @@ macOS / Linux:
 SPRING_PROFILES_ACTIVE=postgres \
 UNDERSTUDY_DB_URL=jdbc:postgresql://db.example.com:5432/understudy \
 UNDERSTUDY_DB_PASSWORD=... \
-  java -jar understudy-app/target/understudy-app-0.2.0-SNAPSHOT.jar
+  java -jar understudy-app/target/understudy-app-0.2.0.jar
 ```
 
-Use PostgreSQL whenever you run more than one replica. See [scaling](04-architecture.md#scaling-and-production).
+Use PostgreSQL whenever you run more than one replica: all replicas share the one database, which holds all of Understudy's state, graduation proposals included. Understudy writes no files of its own. See [scaling](04-architecture.md#scaling-and-production).
 
 ## Docker Compose variables
 

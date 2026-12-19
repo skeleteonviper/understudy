@@ -10,7 +10,7 @@ spring:
     enabled: true
   security:
     user:
-      # Protects Understudy's own API. Change both for anything beyond a local trial.
+      # The operator in sign-in mode "basic" (the default). Change both for anything beyond a local trial.
       name: ${UNDERSTUDY_USER:understudy}
       password: ${UNDERSTUDY_PASSWORD:understudy}
 
@@ -21,7 +21,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics,prometheus # metrics and prometheus need the API login
 
 camunda:
   client:
@@ -33,6 +33,11 @@ camunda:
       method: ${CAMUNDA_AUTH_METHOD:none}
 
 understudy:
+  security:
+    # "basic": HTTP Basic with the user above plus understudy.security.users. "oidc": sign-in through an
+    # OpenID Connect provider (spring.security.oauth2.*), roles from understudy.security.oidc.
+    mode: ${UNDERSTUDY_SECURITY_MODE:basic}
+
   workers:
     # Must match the job type of the cluster's global user task listener.
     capture-job-type: understudy-capture
@@ -53,9 +58,6 @@ understudy:
     human-sample-rate: 0.05       # share of confident cases still sent to people after graduation
     demotion-threshold: 0.9       # a graduated task is demoted when sampled agreement falls below this
     drift-window: 30              # recent audited decisions the demotion check looks at
-
-  # Where generated BPMN, DMN and reports are written.
-  output-dir: ./understudy-output
 
   # Tasks Understudy learns from. Only the listed variables are ever read or stored.
   tasks:

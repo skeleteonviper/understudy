@@ -6,7 +6,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import tools.jackson.core.type.TypeReference;
@@ -44,40 +43,52 @@ public class PredictionRepository {
 
   /**
    * Records a challenger's prediction for a newly created task; an empty verdict is stored as an
-   * abstention. Returns false when this prediction was already recorded.
+   * abstention. Returns false when this prediction was already recorded; the duplicate insert does
+   * nothing rather than fail, so it never aborts the capture transaction it runs in.
    */
   public boolean save(long userTaskKey, long challengerId, Optional<Verdict> verdict) {
-    try {
-      jdbc.sql("""
-              INSERT INTO prediction (user_task_key, challenger_id, predicted, confidence, rule_id, created_at)
-              VALUES (:key, :challenger, :predicted, :confidence, :rule, :at)""")
-          .param("key", userTaskKey)
-          .param("challenger", challengerId)
-          .param("predicted", verdict.map(Verdict::label).orElse(null))
-          .param("confidence", verdict.map(Verdict::confidence).orElse(0.0))
-          .param("rule", verdict.map(Verdict::ruleId).orElse(null))
-          .param("at", Timestamp.from(Instant.now()))
-          .update();
-      return true;
-    } catch (DuplicateKeyException redelivered) {
-      return false;
-    }
+    return jdbc.sql("""
+            INSERT INTO prediction (user_task_key, challenger_id, predicted, confidence, rule_id, created_at)
+            VALUES (:key, :challenger, :predicted, :confidence, :rule, :at)
+            ON CONFLICT DO NOTHING""")
+        .param("key", userTaskKey)
+        .param("challenger", challengerId)
+        .param("predicted", verdict.map(Verdict::label).orElse(null))
+        .param("confidence", verdict.map(Verdict::confidence).orElse(0.0))
+        .param("rule", verdict.map(Verdict::ruleId).orElse(null))
+        .param("at", Timestamp.from(Instant.now()))
+        .update() == 1;
   }
 
   /**
    * Compares every not yet scored prediction for a task with the person's decision. Abstentions
-   * are scored too (agreed stays null), so they count towards coverage. Returns the rows scored.
+   * are scored too (agreed stays null), so they count towards coverage. Returns only the
+   * predictions this call scored, so a redelivered or concurrent completion reports each one once.
    */
-  public int score(long userTaskKey, String outcome) {
-    return jdbc.sql("""
-            UPDATE prediction
-            SET agreed = CASE WHEN predicted IS NULL THEN NULL WHEN predicted = :outcome THEN TRUE ELSE FALSE END,
-                scored_at = :at
+  public List<ScoredPrediction> score(long userTaskKey, String outcome) {
+    record Unscored(long challengerId, String predicted, double confidence) {}
+    List<Unscored> unscored = jdbc.sql("""
+            SELECT challenger_id, predicted, confidence FROM prediction
             WHERE user_task_key = :key AND scored_at IS NULL""")
-        .param("outcome", outcome)
-        .param("at", Timestamp.from(Instant.now()))
         .param("key", userTaskKey)
-        .update();
+        .query((row, index) ->
+            new Unscored(row.getLong("challenger_id"), row.getString("predicted"), row.getDouble("confidence")))
+        .list();
+    Timestamp at = Timestamp.from(Instant.now());
+    // Row by row, each guarded by scored_at, so a row another transaction scored first is not reported again
+    return unscored.stream()
+        .filter(prediction -> jdbc.sql("""
+                UPDATE prediction
+                SET agreed = CASE WHEN predicted IS NULL THEN NULL WHEN predicted = :outcome THEN TRUE ELSE FALSE END,
+                    scored_at = :at
+                WHERE user_task_key = :key AND challenger_id = :challenger AND scored_at IS NULL""")
+            .param("outcome", outcome)
+            .param("at", at)
+            .param("key", userTaskKey)
+            .param("challenger", prediction.challengerId())
+            .update() == 1)
+        .map(prediction -> new ScoredPrediction(prediction.predicted(), prediction.confidence(), outcome))
+        .toList();
   }
 
   /** Agreement over every scored prediction of a challenger. */

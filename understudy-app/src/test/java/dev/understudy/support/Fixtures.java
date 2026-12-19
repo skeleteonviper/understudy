@@ -13,7 +13,9 @@ import dev.understudy.learning.DecisionTree;
 import dev.understudy.learning.DecisionTree.Condition;
 import dev.understudy.learning.DecisionTree.Node;
 import dev.understudy.learning.FeatureType;
-import java.nio.file.Path;
+import dev.understudy.metrics.UnderstudyMetrics;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -37,8 +39,16 @@ public final class Fixtures {
         new Workers("understudy-capture", "understudy-route"),
         List.of(new TaskPolicy(TASK.processId(), TASK.elementId(), List.of("claimAmount", "claimType"), OUTCOME)),
         new Learning(3, 2, 10, 0.2, Duration.ofSeconds(30)),
-        GRADUATION,
-        Path.of("target", "understudy-output"));
+        GRADUATION);
+  }
+
+  /** Metrics into a registry of their own, for tests that do not look at them. */
+  public static UnderstudyMetrics metrics() {
+    return metrics(new SimpleMeterRegistry());
+  }
+
+  public static UnderstudyMetrics metrics(MeterRegistry registry) {
+    return new UnderstudyMetrics(registry, properties());
   }
 
   /** Claims under 1000 are approved with confidence 0.95, larger ones reviewed with confidence 0.6. */

@@ -4,7 +4,6 @@ import static dev.understudy.support.Fixtures.TASK;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.InstanceOfAssertFactories.list;
 import static org.mockito.AdditionalMatchers.aryEq;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -18,10 +17,10 @@ import static org.mockito.Mockito.when;
 
 import dev.understudy.challenger.AgreementStats;
 import dev.understudy.challenger.Challenger;
+import dev.understudy.challenger.ChallengerRepository;
 import dev.understudy.challenger.ChallengerService;
 import dev.understudy.challenger.ChallengerStatus;
 import dev.understudy.challenger.Readiness;
-import dev.understudy.config.UnderstudyProperties;
 import dev.understudy.dmn.DmnExporter;
 import dev.understudy.domain.ConflictException;
 import dev.understudy.domain.NotFoundException;
@@ -30,6 +29,7 @@ import dev.understudy.graduation.GraduationService.DeployedResource;
 import dev.understudy.graduation.GraduationService.Deployment;
 import dev.understudy.graduation.GraduationService.Download;
 import dev.understudy.support.Fixtures;
+import dev.understudy.support.TestDatabase;
 import io.camunda.client.CamundaClient;
 import io.camunda.client.api.CamundaFuture;
 import io.camunda.client.api.command.DeployResourceCommandStep1;
@@ -39,45 +39,50 @@ import io.camunda.client.api.response.DeploymentEvent;
 import io.camunda.client.api.response.Process;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
-import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
-/** Graduation's order of work: evidence first, then files, then the status change; deployment as one unit. */
+/**
+ * Graduation's order of work: evidence first, then the status change and the stored files in one
+ * transaction; deployment as one unit. The proposal store is the real database.
+ */
 class GraduationServiceTest {
 
   private static final String ORIGINAL_XML = "<definitions id=\"original\"/>";
   private static final String PARENT_XML = "<definitions id=\"parent\"/>";
   private static final String CHILD_XML = "<definitions id=\"child\"/>";
 
-  @TempDir private Path outputDir;
-
+  private final TestDatabase database = new TestDatabase();
+  private final GraduationFileRepository proposals = new GraduationFileRepository(database.jdbc());
   private final ChallengerService challengers = mock(ChallengerService.class);
   private final ProcessDefinitionSource definitions = mock(ProcessDefinitionSource.class);
   private final BpmnGraduator graduator = mock(BpmnGraduator.class);
   private final CamundaClient client = mock(CamundaClient.class);
-  private GraduationService service;
+  private final GraduationService service = new GraduationService(
+      challengers, proposals, definitions, graduator, new DmnExporter(), new GraduationReport(), client,
+      new TransactionTemplate(database.transactions()), Fixtures.properties());
 
   private final Challenger shadow = Fixtures.challenger(3, ChallengerStatus.SHADOW);
   private final GraduationProposal layout = GraduationProposal.of(shadow);
 
   @BeforeEach
-  void service() {
-    UnderstudyProperties defaults = Fixtures.properties();
-    UnderstudyProperties properties = new UnderstudyProperties(
-        defaults.workers(), defaults.tasks(), defaults.learning(), defaults.graduation(), outputDir);
-    service = new GraduationService(
-        challengers, definitions, graduator, new DmnExporter(), new GraduationReport(), client, properties);
+  void challenger() {
+    // graduation files belong to a stored challenger version
+    ChallengerRepository stored = new ChallengerRepository(database.jdbc(), database.json());
+    for (int version = 1; version <= 3; version++) {
+      stored.insert(TASK, version, Fixtures.tree(), shadow.backtest(), "trained");
+    }
     when(challengers.current(TASK)).thenReturn(Optional.of(shadow));
     when(challengers.liveStats(shadow)).thenReturn(new AgreementStats(20, 0, 20, 12, 12));
     when(definitions.latestXml(TASK.processId())).thenReturn(ORIGINAL_XML);
@@ -85,10 +90,15 @@ class GraduationServiceTest {
         .thenReturn(new GraduatedModels(PARENT_XML, GraduationSpec.childProcessId(TASK), CHILD_XML));
   }
 
+  @AfterEach
+  void close() {
+    database.close();
+  }
+
   // ---- propose ---------------------------------------------------------------------------------
 
   @Test
-  void checksTheEvidenceBeforeCallingTheClusterOrWritingAnything() throws IOException {
+  void checksTheEvidenceBeforeCallingTheClusterOrStoringAnything() {
     when(challengers.readiness(shadow)).thenReturn(Readiness.of(List.of("needs 3 more confident shadow decisions")));
 
     assertThatThrownBy(() -> service.propose(TASK))
@@ -98,7 +108,7 @@ class GraduationServiceTest {
         .isEqualTo(List.of("needs 3 more confident shadow decisions"));
     verifyNoInteractions(definitions, graduator, client);
     verify(challengers, never()).markGraduated(any());
-    assertThat(contentsOf(outputDir)).isEmpty();
+    assertThat(proposals.exists(TASK, 3)).isFalse();
   }
 
   @Test
@@ -114,24 +124,24 @@ class GraduationServiceTest {
   }
 
   @Test
-  void writesEveryFileBeforeMarkingTheChallengerGraduated() throws IOException {
+  void storesEveryFileInTheTransactionThatMarksTheChallengerGraduated() {
     when(challengers.readiness(shadow)).thenReturn(Readiness.of(List.of()));
-    Path directory = outputDir.resolve(TASK.slug()).resolve("v3");
     doAnswer(invocation -> {
-      assertThat(directory.resolve(layout.processFile())).hasContent(PARENT_XML);
+      assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
       return Fixtures.challenger(3, ChallengerStatus.GRADUATED);
     }).when(challengers).markGraduated(shadow);
 
     GraduationProposal proposal = service.propose(TASK);
 
     assertThat(proposal).isEqualTo(layout);
-    assertThat(directory.resolve(proposal.processFile())).hasContent(PARENT_XML);
-    assertThat(directory.resolve(proposal.childProcessFile())).hasContent(CHILD_XML);
-    assertThat(Files.readString(directory.resolve(proposal.decisionFile())))
+    Map<String, String> stored = proposals.load(TASK, 3);
+    assertThat(stored).containsOnlyKeys(layout.files());
+    assertThat(stored.get(proposal.processFile())).isEqualTo(PARENT_XML);
+    assertThat(stored.get(proposal.childProcessFile())).isEqualTo(CHILD_XML);
+    assertThat(stored.get(proposal.decisionFile()))
         .contains("id=\"" + shadow.decisionId() + "\"", "name=\"Understudy: " + TASK + " v3\"");
-    assertThat(Files.readString(directory.resolve(GraduationProposal.REPORT_FILE)))
-        .startsWith("# Graduation of `" + TASK + "`");
-    assertThat(contentsOf(outputDir.resolve(TASK.slug()))).containsExactly("v3");
+    assertThat(stored.get(GraduationProposal.REPORT_FILE)).startsWith("# Graduation of `" + TASK + "`");
+    assertThat(proposals.exists(TASK, 2)).isFalse();
 
     ArgumentCaptor<GraduationSpec> spec = ArgumentCaptor.forClass(GraduationSpec.class);
     InOrder order = inOrder(challengers, definitions, graduator);
@@ -144,37 +154,55 @@ class GraduationServiceTest {
   }
 
   @Test
-  void aLostStatusRacePutsThePreviousProposalBack() throws IOException {
+  void aLostStatusRaceStoresNothing() {
     when(challengers.readiness(shadow)).thenReturn(Readiness.of(List.of()));
-    Path directory = Files.createDirectories(outputDir.resolve(TASK.slug()).resolve("v3"));
-    Files.writeString(directory.resolve(layout.processFile()), "previous");
     when(challengers.markGraduated(shadow)).thenThrow(new ConflictException("Challenger v3 is no longer SHADOW"));
 
     assertThatThrownBy(() -> service.propose(TASK)).isInstanceOf(ConflictException.class);
 
-    assertThat(contentsOf(directory)).containsExactly(layout.processFile());
-    assertThat(directory.resolve(layout.processFile())).hasContent("previous");
-    assertThat(contentsOf(outputDir.resolve(TASK.slug()))).containsExactly("v3");
+    assertThat(proposals.exists(TASK, 3)).isFalse();
+  }
+
+  @Test
+  void aDemotedChallengerWithAStoredProposalIsGraduatedAgainWithoutTouchingTheCluster() {
+    Challenger demoted = demoted();
+    store(layout);
+
+    assertThat(service.propose(TASK)).isEqualTo(layout);
+
+    verify(challengers).markGraduated(demoted);
+    verifyNoInteractions(definitions, graduator, client);
+    assertThat(proposals.load(TASK, 3).get(layout.processFile())).isEqualTo("content of " + layout.processFile());
+  }
+
+  @Test
+  void aDemotedChallengerWithoutAProposalIsGraduatedFromTheDeployedProcess() {
+    demoted();
+
+    service.propose(TASK);
+
+    verify(graduator).rewrite(eq(ORIGINAL_XML), any());
+    assertThat(proposals.load(TASK, 3)).containsOnlyKeys(layout.files());
   }
 
   // ---- archive and DMN download ----------------------------------------------------------------
 
   @Test
-  void archivesTheCurrentChallengersProposal() throws IOException {
-    writeProposal(layout);
+  void archivesTheCurrentChallengersStoredProposal() throws IOException {
+    store(layout);
 
     Download archive = service.archive(TASK);
 
     assertThat(archive.fileName()).isEqualTo("understudy-" + TASK.slug() + "-v3.zip");
-    List<String> entries = new ArrayList<>();
+    Map<String, String> entries = new LinkedHashMap<>();
     try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(archive.content()))) {
       for (ZipEntry entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
-        entries.add(entry.getName());
-        assertThat(new String(zip.readAllBytes(), UTF_8)).isEqualTo("content of " + Path.of(entry.getName()).getFileName());
+        entries.put(entry.getName(), new String(zip.readAllBytes(), UTF_8));
       }
     }
-    assertThat(entries).containsExactlyElementsOf(
-        layout.files().stream().map(file -> TASK.slug() + "-v3/" + file).toList());
+    Map<String, String> expected = new LinkedHashMap<>();
+    layout.files().forEach(file -> expected.put(TASK.slug() + "-v3/" + file, "content of " + file));
+    assertThat(entries).containsExactlyInAnyOrderEntriesOf(expected);
   }
 
   @Test
@@ -185,21 +213,27 @@ class GraduationServiceTest {
   }
 
   @Test
-  void decisionDownloadIsTheCurrentChallengersDmn() {
+  void decisionDownloadIsExportedFromTheTreeBeforeGraduation() {
     Download decision = service.decision(TASK);
 
     assertThat(decision.fileName()).isEqualTo(shadow.decisionId() + "-v3.dmn");
     assertThat(new String(decision.content(), UTF_8)).contains("<decision id=\"" + shadow.decisionId() + "\"");
   }
 
+  @Test
+  void decisionDownloadIsTheStoredFileAfterGraduation() {
+    store(layout);
+
+    assertThat(new String(service.decision(TASK).content(), UTF_8)).isEqualTo("content of " + layout.decisionFile());
+  }
+
   // ---- deploy ----------------------------------------------------------------------------------
 
   @Test
   @SuppressWarnings("unchecked")
-  void deploysDecisionChildAndParentInOneDeployment() throws IOException {
-    Challenger graduated = graduated();
-    GraduationProposal proposal = GraduationProposal.of(graduated);
-    writeProposal(proposal);
+  void deploysDecisionChildAndParentInOneDeployment() {
+    graduated();
+    store(layout);
     DeployResourceCommandStep1 command = mock(DeployResourceCommandStep1.class);
     DeployResourceCommandStep2 resources = mock(DeployResourceCommandStep2.class);
     CamundaFuture<DeploymentEvent> future = mock(CamundaFuture.class);
@@ -214,14 +248,14 @@ class GraduationServiceTest {
 
     InOrder order = inOrder(client, command, resources);
     order.verify(client).newDeployResourceCommand();
-    order.verify(command).addResourceBytes(content(proposal.decisionFile()), eq(proposal.decisionFile()));
-    order.verify(resources).addResourceBytes(content(proposal.childProcessFile()), eq(proposal.childProcessFile()));
-    order.verify(resources).addResourceBytes(content(proposal.processFile()), eq(proposal.processFile()));
+    order.verify(command).addResourceBytes(content(layout.decisionFile()), eq(layout.decisionFile()));
+    order.verify(resources).addResourceBytes(content(layout.childProcessFile()), eq(layout.childProcessFile()));
+    order.verify(resources).addResourceBytes(content(layout.processFile()), eq(layout.processFile()));
     order.verify(resources).send();
     order.verifyNoMoreInteractions();
     assertThat(deployment).isEqualTo(new Deployment(77, List.of(
-        new DeployedResource("decision", proposal.decisionId(), 3, 11),
-        new DeployedResource("process", proposal.childProcessId(), 1, 12),
+        new DeployedResource("decision", layout.decisionId(), 3, 11),
+        new DeployedResource("process", layout.childProcessId(), 1, 12),
         new DeployedResource("process", TASK.processId(), 4, 13))));
   }
 
@@ -234,31 +268,39 @@ class GraduationServiceTest {
   }
 
   @Test
-  void refusesToDeployAnIncompleteProposal() {
+  void refusesToDeployWithoutACompleteProposal() {
     graduated();
+    assertThatThrownBy(() -> service.deploy(TASK))
+        .isInstanceOf(NotFoundException.class)
+        .hasMessageContaining("No graduation has been proposed for challenger v3");
 
+    proposals.save(TASK, 3, Map.of(GraduationProposal.REPORT_FILE, "report"));
     assertThatThrownBy(() -> service.deploy(TASK))
         .isInstanceOf(ConflictException.class)
         .extracting(e -> ((ConflictException) e).reasons())
-        .asInstanceOf(list(String.class))
-        .containsExactly(
-            "missing file " + layout.directory() + "/" + layout.decisionFile(),
-            "missing file " + layout.directory() + "/" + layout.childProcessFile(),
-            "missing file " + layout.directory() + "/" + layout.processFile());
+        .isEqualTo(List.of(
+            "missing file " + layout.decisionFile(),
+            "missing file " + layout.childProcessFile(),
+            "missing file " + layout.processFile()));
     verifyNoInteractions(client);
   }
 
-  private Challenger graduated() {
-    Challenger graduated = Fixtures.challenger(3, ChallengerStatus.GRADUATED);
-    when(challengers.current(TASK)).thenReturn(Optional.of(graduated));
-    return graduated;
+  private void graduated() {
+    when(challengers.current(TASK)).thenReturn(Optional.of(Fixtures.challenger(3, ChallengerStatus.GRADUATED)));
   }
 
-  private void writeProposal(GraduationProposal proposal) throws IOException {
-    Path directory = Files.createDirectories(proposal.directoryIn(outputDir));
-    for (String file : proposal.files()) {
-      Files.writeString(directory.resolve(file), "content of " + file);
-    }
+  private Challenger demoted() {
+    Challenger demoted = Fixtures.challenger(3, ChallengerStatus.DEMOTED);
+    when(challengers.current(TASK)).thenReturn(Optional.of(demoted));
+    when(challengers.readiness(demoted)).thenReturn(Readiness.of(List.of()));
+    when(challengers.liveStats(demoted)).thenReturn(new AgreementStats(20, 0, 20, 12, 12));
+    return demoted;
+  }
+
+  private void store(GraduationProposal proposal) {
+    Map<String, String> files = new LinkedHashMap<>();
+    proposal.files().forEach(file -> files.put(file, "content of " + file));
+    proposals.save(proposal.task(), proposal.challengerVersion(), files);
   }
 
   private static byte[] content(String file) {
@@ -285,11 +327,5 @@ class GraduationServiceTest {
     when(process.getVersion()).thenReturn(version);
     when(process.getProcessDefinitionKey()).thenReturn(key);
     return process;
-  }
-
-  private static List<String> contentsOf(Path directory) throws IOException {
-    try (Stream<Path> files = Files.list(directory)) {
-      return files.map(file -> file.getFileName().toString()).sorted().toList();
-    }
   }
 }

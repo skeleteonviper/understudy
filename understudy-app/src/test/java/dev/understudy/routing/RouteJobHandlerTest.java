@@ -36,7 +36,7 @@ class RouteJobHandlerTest {
   @Test
   void completesTheJobWithTheRoute() {
     headers(Map.of(ProcessContract.HEADER_TASK, TASK.toString(), ProcessContract.HEADER_CHALLENGER_VERSION, "3"));
-    when(routing.route(TASK, 3, 7L, RESULT)).thenReturn(new RouteDecision(Route.AUTO, "confident, rule R1", 0.95));
+    when(routing.route(TASK, 3, 7L, RESULT)).thenReturn(new RouteDecision(RouteCause.CONFIDENT, "confident, rule R1", 0.95));
     CompleteJobCommandStep1 complete = mock(CompleteJobCommandStep1.class);
     when(client.newCompleteCommand(job)).thenReturn(complete);
     when(complete.variable(ProcessContract.VARIABLE_ROUTE, "auto")).thenReturn(complete);

@@ -80,7 +80,9 @@ class CaptureThroughputTest {
     config.setPassword(postgres.getPassword());
     config.setMaximumPoolSize(THREADS);
     dataSource = new HikariDataSource(config);
-    Flyway.configure().dataSource(dataSource).load().migrate();
+    // Not through the pool: Flyway needs two connections, and the pool has one per thread.
+    Flyway.configure()
+        .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()).load().migrate();
   }
 
   @AfterAll
@@ -119,8 +121,10 @@ class CaptureThroughputTest {
     jdbc = JdbcClient.create(dataSource);
     ObservationRepository observations = new ObservationRepository(jdbc, json);
     PredictionRepository predictions = new PredictionRepository(jdbc, json);
-    challengers = new ChallengerService(new ChallengerRepository(jdbc, json), predictions, observations, properties);
-    capture = new CaptureService(observations, new ShadowService(challengers, predictions, properties), properties);
+    challengers = new ChallengerService(
+        new ChallengerRepository(jdbc, json), predictions, observations, properties, Fixtures.metrics());
+    capture = new CaptureService(
+        observations, new ShadowService(challengers, predictions, properties, Fixtures.metrics()), properties);
     transaction = new TransactionTemplate(new JdbcTransactionManager(dataSource));
   }
 

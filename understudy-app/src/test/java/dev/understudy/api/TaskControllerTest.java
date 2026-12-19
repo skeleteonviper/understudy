@@ -5,7 +5,6 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -21,7 +20,6 @@ import dev.understudy.challenger.AgreementStats;
 import dev.understudy.challenger.ChallengerService;
 import dev.understudy.challenger.ChallengerStatus;
 import dev.understudy.challenger.Readiness;
-import dev.understudy.config.SecurityConfiguration;
 import dev.understudy.domain.ConflictException;
 import dev.understudy.domain.NotFoundException;
 import dev.understudy.graduation.GraduationProposal;
@@ -29,6 +27,7 @@ import dev.understudy.graduation.GraduationService;
 import dev.understudy.graduation.GraduationService.DeployedResource;
 import dev.understudy.graduation.GraduationService.Deployment;
 import dev.understudy.graduation.GraduationService.Download;
+import dev.understudy.metrics.UnderstudyMetrics;
 import dev.understudy.scorecard.ScorecardService;
 import dev.understudy.scorecard.TaskScorecard;
 import dev.understudy.scorecard.TaskScorecard.Agreement;
@@ -36,90 +35,46 @@ import dev.understudy.scorecard.TaskScorecard.ChallengerView;
 import dev.understudy.scorecard.TaskScorecard.Routing;
 import dev.understudy.scorecard.TaskScorecard.Stage;
 import dev.understudy.scorecard.TaskScorecard.Volume;
+import dev.understudy.support.ApiSlice;
 import dev.understudy.support.Fixtures;
 import io.camunda.client.api.command.ClientException;
-import jakarta.servlet.Filter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.security.core.userdetails.User;
-import org.springframework.security.core.userdetails.UserDetailsService;
-import org.springframework.security.provisioning.InMemoryUserDetailsManager;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
-import org.springframework.web.servlet.config.annotation.EnableWebMvc;
-import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
-import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
-/**
- * The API as a client sees it: the real controller, error mapping and security filter chain, with
- * the services behind them mocked.
- */
-@SpringJUnitWebConfig(TaskControllerTest.WebSlice.class)
+/** The API as a client sees it, signed in as the default operator ({@code spring.security.user}). */
+@SpringJUnitWebConfig(ApiSlice.class)
+@TestPropertySource(properties = {"spring.security.user.name=understudy", "spring.security.user.password=secret"})
 class TaskControllerTest {
 
   private static final String CREDENTIALS =
       "Basic " + Base64.getEncoder().encodeToString("understudy:secret".getBytes(UTF_8));
   private static final String TASK_PATH = "/api/tasks/" + TASK;
 
-  @Configuration
-  @EnableWebMvc
-  @EnableWebSecurity
-  @Import({TaskController.class, ApiExceptionHandler.class, SecurityConfiguration.class})
-  static class WebSlice implements WebMvcConfigurer {
-
-    @Bean
-    ScorecardService scorecardService() {
-      return mock(ScorecardService.class);
-    }
-
-    @Bean
-    ChallengerService challengerService() {
-      return mock(ChallengerService.class);
-    }
-
-    @Bean
-    GraduationService graduationService() {
-      return mock(GraduationService.class);
-    }
-
-    @Bean
-    UserDetailsService users() {
-      return new InMemoryUserDetailsManager(User.withUsername("understudy").password("{noop}secret").build());
-    }
-
-    /** The dashboard, served as Spring Boot serves {@code classpath:/static/}. */
-    @Override
-    public void addResourceHandlers(ResourceHandlerRegistry registry) {
-      registry.addResourceHandler("/**").addResourceLocations("classpath:/static/");
-    }
-  }
-
   @Autowired private WebApplicationContext context;
   @Autowired private ScorecardService scorecards;
   @Autowired private ChallengerService challengers;
   @Autowired private GraduationService graduation;
+  @Autowired private MeterRegistry registry;
   private MockMvc mvc;
 
   @BeforeEach
   void mockMvc() {
     reset(scorecards, challengers, graduation);
-    mvc = MockMvcBuilders.webAppContextSetup(context)
-        .addFilters(context.getBean("springSecurityFilterChain", Filter.class))
-        .build();
+    registry.clear();
+    mvc = ApiSlice.mockMvc(context);
   }
 
   // ---- security --------------------------------------------------------------------------------
@@ -173,12 +128,16 @@ class TaskControllerTest {
   void healthProbeNeedsNoCredentialsButOtherEndpointsDo() throws Exception {
     mvc.perform(get("/actuator/health")).andExpect(status().is(not(401)));
     mvc.perform(get("/actuator/info")).andExpect(status().isUnauthorized());
+    mvc.perform(get("/actuator/prometheus")).andExpect(status().isUnauthorized());
+    mvc.perform(get("/actuator/metrics")).andExpect(status().isUnauthorized());
   }
 
   @Test
   void refusesStateChangesStartedByAnotherSite() throws Exception {
     authorized(post(TASK_PATH + "/challengers").header("Sec-Fetch-Site", "cross-site"))
-        .andExpect(status().isForbidden());
+        .andExpect(status().isForbidden())
+        .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.detail").value("Changes started by another site are refused."));
     verifyNoInteractions(challengers);
 
     when(challengers.train(TASK)).thenReturn(Fixtures.challenger(2, ChallengerStatus.SHADOW));
@@ -207,7 +166,7 @@ class TaskControllerTest {
 
     authorized(post(TASK_PATH + "/graduation"))
         .andExpect(status().isCreated())
-        .andExpect(jsonPath("$.directory").value(TASK.slug() + "/v1"))
+        .andExpect(jsonPath("$.challengerVersion").value(1))
         .andExpect(jsonPath("$.decisionFile").value("understudy_" + TASK.slug() + ".dmn"))
         .andExpect(jsonPath("$.processFile").value("claim-triage.bpmn"))
         .andExpect(jsonPath("$.reportFile").value("GRADUATION.md"));
@@ -239,6 +198,7 @@ class TaskControllerTest {
         .andExpect(jsonPath("$.deploymentKey").value(42))
         .andExpect(jsonPath("$.resources[1].id").value("claim-triage"))
         .andExpect(jsonPath("$.resources[1].version").value(3));
+    assertThat(registry.get("understudy.deployments").counter().count()).isEqualTo(1);
   }
 
   @Test
@@ -250,6 +210,7 @@ class TaskControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status").value("DEMOTED"));
     verify(challengers).demote(TASK, "wrong on glass claims");
+    assertThat(registry.get("understudy.demotions").tag("trigger", "manual").counter().count()).isEqualTo(1);
   }
 
   @Test

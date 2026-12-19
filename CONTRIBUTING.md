@@ -72,7 +72,7 @@ helm template understudy charts/understudy --values charts/understudy/ci/full-va
 - **Camunda 8 only.** Use the Camunda Java client (`io.camunda.client`) and the Orchestration Cluster API. No Camunda 7 APIs.
 - **One responsibility per package.** Keep the layout in [architecture](docs/04-architecture.md#components). Threshold decisions belong in `ChallengerService`; read models in `scorecard` must ask it rather than re-implement rules.
 - **Immutable data.** Prefer records and `List.copyOf` / `Map.copyOf`. Validate in compact constructors.
-- **Validated configuration.** New settings go into `UnderstudyProperties` with a default, a bean validation constraint and Javadoc, and into `application.yaml` with a short comment. Document them in [configuration](docs/05-configuration.md).
+- **Validated configuration.** New settings go into `UnderstudyProperties` (sign-in settings into `UnderstudySecurityProperties`) with a default, a bean validation constraint and Javadoc, and into `application.yaml` with a short comment. Document them in [configuration](docs/05-configuration.md).
 - **Allow-list first.** Never fetch or store a process variable that is not named in a policy.
 - **Fail-open capture, fail-safe routing.** Capture must never block a user task. Routing must send a case to a person whenever anything is uncertain.
 - **Idempotent writes.** Job handlers can be called more than once for the same job.

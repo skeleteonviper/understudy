@@ -38,14 +38,16 @@ flowchart LR
 | `capture` | `CaptureService`, `ObservationRepository` | Turns events into observation rows. Applies the allow-list. Triggers shadow prediction and scoring. |
 | `challenger` | `ChallengerService` | Training, readiness checks, graduation status, demotion. Every threshold rule lives here. |
 | `challenger` | `ShadowService`, `PredictionRepository` | Records the current challenger's prediction when a task is created; scores it when the person decides; demotes on drift. |
-| `challenger` | `TrainingScheduler` | Trains a task's first challenger once enough decisions exist. Later versions are trained only on request. |
+| `challenger` | `ChallengerRepository` | Challenger versions and their append-only status history. |
+| `challenger` | `TrainingScheduler` | Trains a task's first challenger once enough decisions exist. Later versions are trained only on request. Runs on every replica; the database lets only one of them create the challenger. |
 | `learning` | `DecisionTreeLearner`, `Backtest`, `DecisionTree` | CART decision tree (Gini impurity, binary splits) and a chronological backtest. |
 | `dmn` | `DecisionRules`, `DmnExporter` | Flattens the tree into FEEL rules and writes a DMN 1.3 decision table. |
-| `graduation` | `GraduationService`, `BpmnGraduator`, `GraduationReport`, `ProcessDefinitionSource` | Reads the deployed process, rewrites it, generates the child process, DMN and report, writes them atomically, deploys them on request. |
+| `graduation` | `GraduationService`, `BpmnGraduator`, `GraduationReport`, `ProcessDefinitionSource`, `GraduationFileRepository` | Reads the deployed process, rewrites it, generates the child process, DMN and report, stores them in the database in the transaction that marks the challenger graduated, deploys them on request. |
 | `routing` | `RouteJobHandler`, `RoutingService`, `RoutingRepository` | Decides per case of a graduated process whether the DMN decision stands or a person decides; records every decision. |
+| `metrics` | `UnderstudyMetrics`, `AgreementGauges` | Micrometer counters for capture, shadow scoring, routing and the challenger lifecycle; agreement and coverage gauges refreshed every minute. See [operations](09-operations.md#metrics). |
 | `scorecard` | `ScorecardService` | Read models for the API and dashboard. Asks `ChallengerService` for every threshold decision, so the dashboard cannot disagree with enforcement. |
-| `api` | `TaskController`, `ApiExceptionHandler` | REST API, RFC 9457 errors. See [API](06-api.md). |
-| `config` | `UnderstudyProperties`, `WorkerConfiguration`, `SecurityConfiguration` | Validated settings, the two job workers, HTTP security. See [configuration](05-configuration.md). |
+| `api` | `TaskController`, `CurrentUserController`, `ApiExceptionHandler` | REST API, the signed-in account (`/api/me`), RFC 9457 errors. See [API](06-api.md). |
+| `config` | `UnderstudyProperties`, `WorkerConfiguration`, `SecurityConfiguration`, `BasicSignInConfiguration`, `OidcSignInConfiguration` | Validated settings, the two job workers, HTTP security: roles and authorization in one place, one configuration per sign-in mode. See [configuration](05-configuration.md). |
 | `domain` | `TaskRef`, `Literal`, `ProcessContract` | Shared types. `ProcessContract` holds the names generated BPMN depends on. |
 
 Static files under `resources/static` form the dashboard: plain HTML, CSS and an ES module, no build step, no external resources.
@@ -125,7 +127,7 @@ sequenceDiagram
 
 ### Training
 
-`TrainingScheduler` runs every `understudy.learning.auto-train-interval`. For each policy whose task has no challenger and at least `min-training-decisions` decided examples, it trains one. `POST /api/tasks/{task}/challengers` trains a new version on request; the previous version is retired, and its shadow evidence does not carry over.
+`TrainingScheduler` runs every `understudy.learning.auto-train-interval` on every replica. For each policy whose task has no challenger and at least `min-training-decisions` decided examples, it trains one, as version 1 only. When two replicas train the same task at once, the unique `(task_ref, version)` lets only the first insert through; the second insert does nothing, and that replica creates nothing and retires nothing. `POST /api/tasks/{task}/challengers` trains a new version on request; the previous version is retired, and its shadow evidence does not carry over.
 
 Training:
 
@@ -145,7 +147,7 @@ sequenceDiagram
     participant GS as GraduationService
     participant CH as ChallengerService
     participant C as Orchestration Cluster API
-    participant FS as Output directory
+    participant DB as Database
     P->>API: POST /api/tasks/{task}/graduation
     API->>GS: propose(task)
     GS->>CH: readiness(challenger)
@@ -154,8 +156,8 @@ sequenceDiagram
     end
     GS->>C: search latest process definition, get its XML
     GS->>GS: rewrite parent, build child, export DMN, render report
-    GS->>FS: write to staging folder, rename into v{n}/
-    GS->>CH: markGraduated (re-checks readiness)
+    GS->>CH: markGraduated (re-checks readiness, locks the challenger row)
+    GS->>DB: INSERT graduation files (same transaction)
     GS-->>P: 201 proposal (file names, deployment hint)
     P->>P: review files (graduation.zip)
     P->>API: POST /api/tasks/{task}/graduation/deployment
@@ -164,7 +166,7 @@ sequenceDiagram
     GS-->>P: 201 deployment key and versions
 ```
 
-Graduation always starts from the latest deployed version of the process, read from the cluster, never from a file on disk. If the files are written but the status change fails (for example another request changed it), the previous folder is restored.
+Graduation always starts from the latest deployed version of the process, read from the cluster, never from a file on disk. The status change and the files are one transaction: if the status change fails (for example another request, on any replica, changed it first), nothing is stored. The proposal is stored once per challenger version and never replaced; `graduation.zip` and the deployment read it from the database, so every replica serves and deploys the same files.
 
 ### Routing
 
@@ -192,17 +194,17 @@ sequenceDiagram
 
 People are the default. A case is routed `auto` only if all of these hold, checked in this order:
 
-| Check | Reason recorded when it fails |
-|---|---|
-| The task has a current challenger | `no challenger` |
-| Its version equals the `understudy-challenger` header of the process | `process built from vN, current challenger is vM` |
-| Its status is `GRADUATED` | `challenger vN is DEMOTED` (or `SHADOW`) |
-| `understudyResult` is present | `no challenger result` |
-| The DMN returned a decision (no guard rule matched) | `challenger abstained: missing input: ...` |
-| Confidence is at least `min-confidence` | `confidence below 0.9` |
-| The case is not drawn for the audit sample (`human-sample-rate`) | `audit sample` |
+| Check | Reason recorded when it fails | Metric `cause` |
+|---|---|---|
+| The task has a current challenger | `no challenger` | `no_challenger` |
+| Its version equals the `understudy-challenger` header of the process | `process built from vN, current challenger is vM` | `stale_process` |
+| Its status is `GRADUATED` | `challenger vN is DEMOTED` (or `SHADOW`) | `not_graduated` |
+| `understudyResult` is present | `no challenger result` | `no_result` |
+| The DMN returned a decision (no guard rule matched) | `challenger abstained: missing input: ...` | `abstained` |
+| Confidence is at least `min-confidence` | `confidence below 0.9` | `low_confidence` |
+| The case is not drawn for the audit sample (`human-sample-rate`) | `audit sample` | `audit_sample` |
 
-An `auto` case records `confident, rule R3` (for example). Because the check reads the challenger's current status on every case, a demotion or retraining takes effect on the next case without redeploying.
+An `auto` case records `confident, rule R3` (for example; metric cause `confident`). The `cause` is the `understudy.routes` tag described in [operations](09-operations.md#metrics). Because the check reads the challenger's current status on every case, a demotion or retraining takes effect on the next case without redeploying.
 
 ### Demotion
 
@@ -230,7 +232,7 @@ Names are derived from the task's slug: `processId__elementId` with every charac
 |---|---|
 | DMN decision | `understudy_<slug>` |
 | Child process | `understudy_process_<slug>` |
-| Proposal folder | `<output-dir>/<slug>/v<version>/` |
+| Proposal folder in `graduation.zip` | `<slug>-v<version>/` |
 
 ### Parent process: the call activity swap
 
@@ -287,7 +289,7 @@ The business rule task binds the decision deployed in the same deployment. That 
 
 ## Data model
 
-Flyway migration `db/migration/V1__initial_schema.sql`. Portable SQL, unchanged on H2 and PostgreSQL. JSON is stored as text.
+Flyway migrations `db/migration/V1__initial_schema.sql` and `V2__graduation_files_and_status_history.sql`. Portable SQL, unchanged on H2 and PostgreSQL. JSON is stored as text. The database holds all of Understudy's state; no replica keeps state of its own.
 
 ### `observation`
 
@@ -312,10 +314,33 @@ One row per user task seen.
 | `task_ref` | VARCHAR(512) | |
 | `version` | INT | Unique per task; never reused |
 | `status` | VARCHAR(16) | `SHADOW`, `GRADUATED`, `DEMOTED`, `RETIRED` |
-| `status_reason` | VARCHAR(1024) | Why the status last changed |
+| `status_reason` | VARCHAR(1024) | Why the status last changed; `trained on N decisions` after training |
 | `model` | text | The decision tree as JSON |
 | `backtest` | VARCHAR(4096) | Backtest metrics as JSON |
 | `created_at`, `status_changed_at` | timestamp with time zone | |
+
+### `challenger_status_change`
+
+Append-only history of every challenger status, written in the transaction of each status change. Challengers trained before V2 have no rows before their next change.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | BIGINT identity, PK | Order of the changes |
+| `challenger_id` | BIGINT, FK `challenger` | |
+| `from_status` | VARCHAR(16) | Previous status; null for the training that created the challenger |
+| `status` | VARCHAR(16) | New status |
+| `reason` | VARCHAR(1024) | Why, as stored in `challenger.status_reason` |
+| `changed_at` | timestamp with time zone | |
+
+### `graduation_file`
+
+The files of graduation proposals, so every replica serves and deploys the same ones.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `task_ref`, `challenger_version`, `file_name` | PK; FK `(task_ref, challenger_version)` to `challenger (task_ref, version)` | One row per file of a challenger version's proposal |
+| `content` | text | The rewritten process, child process, DMN or `GRADUATION.md` |
+| `created_at` | timestamp with time zone | |
 
 ### `prediction`
 
@@ -355,17 +380,17 @@ The audit trail of graduated tasks: one row per route job.
 
 ## Idempotency
 
-Listener jobs can be delivered more than once (for example after a timeout).
+Listener jobs can be delivered more than once (for example after a timeout), possibly to another replica while the first is still handling them. Requests and scheduled jobs can run on several replicas at once. Every guarantee below is the database's, never a replica's memory.
 
-| Write | How a repeat is handled |
+| Write | How a repeat or a concurrent attempt is handled |
 |---|---|
-| Observation open | Primary key `user_task_key`; a duplicate insert is ignored and no second prediction is made. |
+| Observation open | Primary key `user_task_key`, `INSERT ... ON CONFLICT DO NOTHING`: a duplicate does nothing, no second prediction is made, and the capture transaction stays usable (on PostgreSQL a failed insert would abort it). |
 | Observation decide / cancel | Updates only rows still `OPEN`. A repeated completion changes nothing. |
-| Prediction save | Primary key `(user_task_key, challenger_id)`; duplicates are ignored. |
-| Prediction score | Updates only rows with `scored_at IS NULL`; drift is checked only when something was scored. |
-| Challenger insert | Unique `(task_ref, version)`; a concurrent training of the same task gets HTTP 409. |
-| Challenger status change | Optimistic: `UPDATE ... WHERE status = <expected>`. A lost race returns HTTP 409 (or is logged, for drift demotion). |
-| Graduation files | Written to a staging folder, then renamed into place in one step. |
+| Prediction save | Primary key `(user_task_key, challenger_id)`, `ON CONFLICT DO NOTHING`. |
+| Prediction score | Updates only rows with `scored_at IS NULL`, one prediction at a time; drift is checked and metrics are counted only for what this call scored. |
+| Challenger insert | Unique `(task_ref, version)`, `ON CONFLICT DO NOTHING`: of two concurrent trainings the second creates nothing. A training on request then answers HTTP 409; the scheduler, which only ever inserts version 1, skips the task. |
+| Challenger status change | Optimistic: `UPDATE ... WHERE status = <expected>`; a concurrent change waits for the first one's row lock, then matches no row. A lost race returns HTTP 409 (or is logged, for drift demotion). Each change is appended to `challenger_status_change` in the same transaction. |
+| Graduation files | Inserted in the transaction of the status change, after it: a graduation that loses the race stores nothing. Primary key per task, version and file: a version's proposal is written once. |
 
 Routing rows are not deduplicated: if a route job is retried after Understudy recorded it, a second audit row is written for the same process instance.
 
@@ -374,7 +399,7 @@ Routing rows are not deduplicated: if a route job is retried after Understudy re
 - **Allow-list.** The capture worker asks Zeebe only for the variables named in policies (`inputs` and `outcome`). With no policy configured it requests a single name no process defines, because an empty fetch list would mean "all variables". The route worker fetches only `understudyResult`.
 - **What is stored for tasks without a policy:** task reference, keys, status, timestamps and the assignee, used for volume and handling-time scorecards. No variables.
 - **Personal data:** `decided_by` stores the assignee's user id. Inputs are stored as configured; do not allow-list personal data you do not need.
-- **API:** stateless HTTP Basic auth, no session, no cookie. State-changing requests a browser marks as cross-site (`Sec-Fetch-Site`) are refused. Content Security Policy allows only same-origin resources. Only `/actuator/health` is public; the dashboard and API require authentication. See [API](06-api.md#authentication).
+- **API:** two roles, enforced on the server by HTTP method: reading (`GET` under `/api/**` and `/actuator/**`) needs `VIEWER`, every other request there needs `OPERATOR`, which includes `VIEWER`; a refused request gets a `403` problem detail. `SecurityConfiguration` holds these rules, the headers and the error handling for every sign-in mode; the mode itself is a small `SignIn` contribution. Mode `basic` (default): stateless HTTP Basic, no session, no cookie, users from configuration with `DelegatingPasswordEncoder` passwords. Mode `oidc`: the dashboard signs in through an OpenID Connect provider (`oauth2Login`, session cookie, cookie-to-header CSRF tokens), API clients send bearer JWTs (`oauth2ResourceServer`, stateless, no CSRF token needed); roles are mapped from a configurable claim (`OidcRoleMapping`). In every mode, state-changing requests a browser marks as cross-site (`Sec-Fetch-Site`) are refused, the Content Security Policy allows only same-origin resources, and only `/actuator/health` is public. `GET /api/me` tells the dashboard the account's roles so it can disable what the role may not do; the server stays the authority. See [API](06-api.md#authentication) and [configuration](05-configuration.md#sign-in-and-roles-understudysecurity).
 - **Errors** never return stack traces or cluster internals; details go to the log.
 - **XML:** BPMN from the cluster is parsed with DOCTYPEs, external entities, external DTDs and schemas, and XInclude disabled.
 - **Container:** the image runs as a non-root user (uid 10001) on a JRE-only base.
@@ -382,8 +407,8 @@ Routing rows are not deduplicated: if a route job is retried after Understudy re
 ## Scaling and production
 
 - **Database:** use PostgreSQL (`SPRING_PROFILES_ACTIVE=postgres`). The H2 file database is for one local instance. See [configuration](05-configuration.md#postgresql).
-- **Multiple replicas** are supported for capture and routing: Zeebe hands each job to one worker, all writes are idempotent or optimistic, and the training scheduler on each replica tolerates a concurrent training (one wins, the other logs a warning).
-- **Graduation files** are written to the local `output-dir`. With several replicas, either put `output-dir` on shared storage or send graduation, archive and deployment requests to the same replica. Graduations of one task are serialised per replica by a lock; across replicas the optimistic status change decides.
-- **Availability:** while Understudy is down, new user tasks wait in CREATING and graduated cases wait at "Understudy routes". Run at least two replicas in production and monitor `/actuator/health`.
+- **Multiple replicas** are supported behind any load balancer, without shared storage (sign-in mode `oidc` needs sticky sessions, because dashboard sessions live in the replica). All state, graduation proposals included, is in the shared database, so any replica can answer any request. Zeebe hands each job to one worker; every write is idempotent or optimistic (see [idempotency](#idempotency)); the training scheduler runs on every replica, and the database lets only one create a task's first challenger. The only state a replica keeps is a cache of immutable learned trees.
+- **Availability:** while Understudy is down, new user tasks wait in CREATING and graduated cases wait at "Understudy routes". Run at least two replicas in production and monitor `/actuator/health`, and scrape `/actuator/prometheus` (see [operations](09-operations.md)).
+- **Metrics** are per replica: counters count what that replica handled, so sum them across replicas. Every replica reports the same agreement gauges, computed from the shared database.
 - **Kubernetes:** the [Helm chart](../charts/understudy/README.md) runs two replicas against PostgreSQL with liveness and readiness probes (`/actuator/health/liveness`, `/actuator/health/readiness`) and a PodDisruptionBudget.
 - **Volume:** capture costs a few SQL statements per task event. Scorecards are computed on request with a handful of queries per task. Measured throughput: [performance](11-performance.md).

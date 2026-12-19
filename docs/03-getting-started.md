@@ -35,8 +35,8 @@ mvn -DskipTests package
 Expected: the build ends with `BUILD SUCCESS` and these two files exist:
 
 ```text
-understudy-app/target/understudy-app-0.2.0-SNAPSHOT.jar
-understudy-demo/target/understudy-demo-0.2.0-SNAPSHOT.jar
+understudy-app/target/understudy-app-0.2.0.jar
+understudy-demo/target/understudy-demo-0.2.0.jar
 ```
 
 To also run the tests, use `mvn verify` instead. See [CONTRIBUTING.md](../CONTRIBUTING.md).
@@ -69,18 +69,18 @@ Check it in a browser: <http://localhost:8080/operate> and <http://localhost:808
 
 ## Step 3: Start Understudy
 
-Understudy connects to `http://localhost:8080` (REST) and `http://localhost:26500` (gRPC) by default. It stores its data in an H2 file under `./data` and writes graduation files to `./understudy-output`, both relative to the folder you start it from.
+Understudy connects to `http://localhost:8080` (REST) and `http://localhost:26500` (gRPC) by default. It stores its data, graduation files included, in an H2 file under `./data`, relative to the folder you start it from.
 
 Windows (PowerShell):
 
 ```powershell
-java -jar understudy-app/target/understudy-app-0.2.0-SNAPSHOT.jar
+java -jar understudy-app/target/understudy-app-0.2.0.jar
 ```
 
 macOS / Linux:
 
 ```bash
-java -jar understudy-app/target/understudy-app-0.2.0-SNAPSHOT.jar
+java -jar understudy-app/target/understudy-app-0.2.0.jar
 ```
 
 Expected: the log ends with a line like `Started UnderstudyApplication in ... seconds` and Tomcat listens on port 8090. Leave this terminal open.
@@ -112,14 +112,14 @@ Windows (PowerShell):
 ```powershell
 $env:UNDERSTUDY_USER = "admin"
 $env:UNDERSTUDY_PASSWORD = "choose-a-long-password"
-java -jar understudy-app/target/understudy-app-0.2.0-SNAPSHOT.jar
+java -jar understudy-app/target/understudy-app-0.2.0.jar
 ```
 
 macOS / Linux:
 
 ```bash
 UNDERSTUDY_USER=admin UNDERSTUDY_PASSWORD='choose-a-long-password' \
-  java -jar understudy-app/target/understudy-app-0.2.0-SNAPSHOT.jar
+  java -jar understudy-app/target/understudy-app-0.2.0.jar
 ```
 
 Alternative: run Understudy in Docker next to Camunda instead of with `java -jar`:
@@ -139,13 +139,13 @@ Understudy is already configured to learn this task: inputs `claimAmount`, `clai
 Windows (PowerShell):
 
 ```powershell
-java -jar understudy-demo/target/understudy-demo-0.2.0-SNAPSHOT.jar
+java -jar understudy-demo/target/understudy-demo-0.2.0.jar
 ```
 
 macOS / Linux:
 
 ```bash
-java -jar understudy-demo/target/understudy-demo-0.2.0-SNAPSHOT.jar
+java -jar understudy-demo/target/understudy-demo-0.2.0.jar
 ```
 
 Expected demo output (claim ids and timings differ):
@@ -173,13 +173,13 @@ Why a second run is needed: the demo starts all its claims at once, so all 300 t
 Windows (PowerShell):
 
 ```powershell
-java -jar understudy-demo/target/understudy-demo-0.2.0-SNAPSHOT.jar --demo.claims=150
+java -jar understudy-demo/target/understudy-demo-0.2.0.jar --demo.claims=150
 ```
 
 macOS / Linux:
 
 ```bash
-java -jar understudy-demo/target/understudy-demo-0.2.0-SNAPSHOT.jar --demo.claims=150
+java -jar understudy-demo/target/understudy-demo-0.2.0.jar --demo.claims=150
 ```
 
 Every new task now gets a silent prediction, scored when the simulated handler completes it. Graduation needs at least 50 confident shadow predictions that agree with people at least 95% of the time (the defaults, see [configuration](05-configuration.md)). If the dashboard still shows "needs N more confident shadow decisions", run the demo again.
@@ -215,7 +215,7 @@ curl -u understudy:understudy http://localhost:8090/api/tasks/claim-triage:triag
 
 When the stage is **Ready**:
 
-1. Choose **Graduate**. Understudy reads the deployed `claim-triage` process from the cluster and writes four files to `understudy-output/claim_triage__triage_claim/v1/`:
+1. Choose **Graduate**. Understudy reads the deployed `claim-triage` process from the cluster and stores four files in its database as the proposal of challenger v1:
    - `claim-triage.bpmn`: the original process, with the user task replaced by a call activity of the same id;
    - `understudy_process_claim_triage__triage_claim.bpmn`: the generated child process;
    - `understudy_claim_triage__triage_claim.dmn`: the decision table;
@@ -240,7 +240,7 @@ See [graduation and safety](07-graduation-and-safety.md) for what each step chec
 Run the demo again:
 
 ```bash
-java -jar understudy-demo/target/understudy-demo-0.2.0-SNAPSHOT.jar --demo.claims=100
+java -jar understudy-demo/target/understudy-demo-0.2.0.jar --demo.claims=100
 ```
 
 New claims start the new process version. Confident claims are decided by the DMN and never reach the team. The rest (uncertain cases and the 5% audit sample) reach the team through the copied user task in the child process. Because automated claims never reach the team, the demo ends with a warning that some claims never reached it. That is expected.
@@ -277,7 +277,7 @@ Delete everything, including Camunda's data (`-v` removes the volumes):
 docker compose -f docker/docker-compose.yaml down -v
 ```
 
-To reset Understudy as well, delete the `data` and `understudy-output` folders in the folder you started it from. Reset both sides together: Understudy's records refer to Camunda's task keys.
+To reset Understudy as well, delete the `data` folder in the folder you started it from. Reset both sides together: Understudy's records refer to Camunda's task keys.
 
 ## Troubleshooting
 
@@ -324,7 +324,7 @@ Windows (PowerShell):
 ```powershell
 $env:CAMUNDA_REST_ADDRESS = "http://localhost:18080"
 $env:CAMUNDA_GRPC_ADDRESS = "http://localhost:36500"
-java -jar understudy-app/target/understudy-app-0.2.0-SNAPSHOT.jar
+java -jar understudy-app/target/understudy-app-0.2.0.jar
 ```
 
 macOS / Linux:
@@ -332,7 +332,7 @@ macOS / Linux:
 ```bash
 export CAMUNDA_REST_ADDRESS=http://localhost:18080
 export CAMUNDA_GRPC_ADDRESS=http://localhost:36500
-java -jar understudy-app/target/understudy-app-0.2.0-SNAPSHOT.jar
+java -jar understudy-app/target/understudy-app-0.2.0.jar
 ```
 
 Set the same two variables in the terminal where you run the demo. When Understudy runs in Docker (`--profile app`), set `UNDERSTUDY_HOST_PORT` to change its host port.
@@ -366,6 +366,11 @@ Cause: the cluster has no global user task listener for Understudy, so no events
 - Browser: reload the page and sign in again. The browser caches Basic credentials per session; close all its windows to clear them.
 - curl: pass `-u user:password`. Without it every `/api/**` call returns 401.
 - If you set `UNDERSTUDY_USER` or `UNDERSTUDY_PASSWORD`, use those values; the defaults no longer apply.
+- Sign-in mode `oidc`: API clients send `Authorization: Bearer <token>`; when the dashboard's session has expired, reload the page to sign in again through the provider.
+
+### 403 Forbidden: "Your role does not allow this request"
+
+The account is a viewer, or has no role, and the request needs more. Changes (train, graduate, deploy, demote) need the operator role. The dashboard shows the signed-in account and its role in the header. See [sign-in and roles](05-configuration.md#sign-in-and-roles-understudysecurity).
 
 ### 403 Forbidden on a POST from another web page
 

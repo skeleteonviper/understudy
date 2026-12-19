@@ -15,7 +15,7 @@ What the chart creates:
 | Ingress | `ingress.enabled` |
 | HorizontalPodAutoscaler (CPU) | `autoscaling.enabled` |
 
-Every replica shares one PostgreSQL database; the chart always starts Understudy with the Spring profile `postgres`. No shared volume is needed. Each pod gets two `emptyDir` scratch volumes (`/tmp` and `/app/data`) because the root file system is read-only.
+Every replica shares one PostgreSQL database; the chart always starts Understudy with the Spring profile `postgres`. No shared volume is needed. The root file system is read-only; each pod gets one `emptyDir` for `/tmp`. With Understudy's sign-in mode `oidc`, turn on sticky sessions at your ingress: dashboard sessions live in the replica.
 
 ## Prerequisites
 

@@ -1,9 +1,13 @@
 package dev.understudy.support;
 
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -23,6 +27,9 @@ public final class TestDatabase implements AutoCloseable {
 
   private static final boolean POSTGRES = "postgres".equals(System.getProperty("understudy.test.database"));
 
+  private final String url;
+  private final String user;
+  private final String password;
   private final SingleConnectionDataSource dataSource;
   private final JsonMapper json = JsonMapper.builder().build();
 
@@ -30,19 +37,42 @@ public final class TestDatabase implements AutoCloseable {
     String name = "test_" + UUID.randomUUID().toString().replace('-', '_');
     if (POSTGRES) {
       PostgreSQLContainer postgres = SharedPostgres.CONTAINER;
-      dataSource = new SingleConnectionDataSource(
-          postgres.getJdbcUrl() + "&currentSchema=" + name, postgres.getUsername(), postgres.getPassword(), true);
+      url = postgres.getJdbcUrl() + "&currentSchema=" + name;
+      user = postgres.getUsername();
+      password = postgres.getPassword();
+    } else {
+      url = "jdbc:h2:mem:" + name + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH";
+      user = "sa";
+      password = "";
+    }
+    // The single connection also keeps the in-memory H2 database alive until close().
+    dataSource = new SingleConnectionDataSource(url, user, password, true);
+    if (POSTGRES) {
       Flyway.configure().dataSource(dataSource).schemas(name).load().migrate();
     } else {
-      dataSource = new SingleConnectionDataSource(
-          "jdbc:h2:mem:" + name + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH",
-          "sa", "", true);
       Flyway.configure().dataSource(dataSource).load().migrate();
     }
   }
 
+  /** One shared connection: what most repository tests need. */
+  public DataSource dataSource() {
+    return dataSource;
+  }
+
   public JdbcClient jdbc() {
     return JdbcClient.create(dataSource);
+  }
+
+  public PlatformTransactionManager transactions() {
+    return new DataSourceTransactionManager(dataSource);
+  }
+
+  /**
+   * A new connection to the same database on every call, as two Understudy replicas have: for tests
+   * of what concurrent transactions do to each other.
+   */
+  public DataSource connections() {
+    return new DriverManagerDataSource(url, user, password);
   }
 
   public JsonMapper json() {
