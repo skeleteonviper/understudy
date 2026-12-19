@@ -1,7 +1,7 @@
 # Turns on every optional part of the chart so CI renders and validates all of it.
 replicaCount: 3
 image:
-  tag: 0.3.0
+  tag: 0.3.1
 imagePullSecrets:
   - name: ghcr-pull
 database:
