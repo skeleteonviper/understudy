@@ -4,6 +4,7 @@ import io.camunda.client.api.command.ClientHttpException;
 import io.camunda.client.api.command.ClientStatusException;
 import io.grpc.Status;
 import java.net.ConnectException;
+import java.net.SocketTimeoutException;
 import java.time.Duration;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -73,7 +74,7 @@ final class Retrier {
       if (t instanceof ClientHttpException http && TRANSIENT_HTTP_CODES.contains(http.code())) {
         return true;
       }
-      if (t instanceof ConnectException) {
+      if (t instanceof ConnectException || t instanceof SocketTimeoutException) {
         return true;
       }
     }

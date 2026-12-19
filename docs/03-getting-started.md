@@ -43,7 +43,7 @@ To also run the tests, use `mvn verify` instead. See [CONTRIBUTING.md](../CONTRI
 
 ## Step 2: Start Camunda 8.10
 
-The compose file starts one Orchestration Cluster container (Zeebe, Operate, Tasklist, Admin) with H2 as secondary storage. Its configuration, `docker/camunda/application.yaml`, already registers the global user task listener that feeds Understudy (job type `understudy-capture`).
+The compose file starts PostgreSQL, where Understudy keeps its data, and one Orchestration Cluster container (Zeebe, Operate, Tasklist, Admin). The cluster's configuration, `docker/camunda/application.yaml`, already registers the global user task listener that feeds Understudy (job type `understudy-capture`).
 
 Windows (PowerShell):
 
@@ -63,13 +63,13 @@ Wait until the container is healthy. This takes about 30 to 90 seconds the first
 docker compose -f docker/docker-compose.yaml ps
 ```
 
-Expected: `understudy-orchestration` shows `Up ... (healthy)`. The helper container `understudy-camunda-data-init` runs once and exits; that is normal.
+Expected: `understudy-orchestration` and `understudy-postgres` show `Up ... (healthy)`. If port 5432 is taken, set `UNDERSTUDY_DB_PORT` before starting and point `UNDERSTUDY_DB_URL` at the same port in step 3. The helper container `understudy-camunda-data-init` runs once and exits; that is normal.
 
 Check it in a browser: <http://localhost:8080/operate> and <http://localhost:8080/tasklist>. Sign in with `demo` / `demo`.
 
 ## Step 3: Start Understudy
 
-Understudy connects to `http://localhost:8080` (REST) and `http://localhost:26500` (gRPC) by default. It stores its data, graduation files included, in an H2 file under `./data`, relative to the folder you start it from.
+Understudy connects to `http://localhost:8080` (REST) and `http://localhost:26500` (gRPC) by default. It stores its data, graduation files included, in the PostgreSQL from step 2 (`localhost:5432`, database, user and password `understudy`).
 
 Windows (PowerShell):
 

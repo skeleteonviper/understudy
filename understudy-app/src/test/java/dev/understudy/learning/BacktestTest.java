@@ -26,16 +26,16 @@ class BacktestTest {
   }
 
   /**
-   * Training (oldest 8): x < 5 -> A, otherwise B; both leaves have confidence (4 + 1) / (4 + 2).
+   * Training (oldest 24): x < 5 -> A, otherwise B; both leaves have confidence (12 + 1) / (12 + 2).
    * Newest 4: agree, agree, disagree, abstain (x missing).
    */
   @Test
   void scoresOnlyTheHeldBackDecisions() {
     List<Example> history = new ArrayList<>();
-    for (int x : new int[] {0, 1, 2, 3}) {
+    for (int x : new int[] {0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3}) {
       history.add(example(x, "A"));
     }
-    for (int x : new int[] {6, 7, 8, 9}) {
+    for (int x : new int[] {6, 7, 8, 9, 6, 7, 8, 9, 6, 7, 8, 9}) {
       history.add(example(x, "B"));
     }
     history.add(example(1, "A"));
@@ -43,10 +43,10 @@ class BacktestTest {
     history.add(example(2, "B"));
     history.add(new Example(Map.of(), "\"A\""));
 
-    Backtest confident = Backtest.run(LEARNER, history, FEATURES, Map.of(), 4.0 / 12, 0.8);
-    Backtest strict = Backtest.run(LEARNER, history, FEATURES, Map.of(), 4.0 / 12, 0.9);
+    Backtest confident = Backtest.run(LEARNER, history, FEATURES, Map.of(), 4.0 / 28, 0.8);
+    Backtest strict = Backtest.run(LEARNER, history, FEATURES, Map.of(), 4.0 / 28, 0.95);
 
-    assertThat(confident.trainSize()).isEqualTo(8);
+    assertThat(confident.trainSize()).isEqualTo(24);
     assertThat(confident.agreement()).isCloseTo(2.0 / 3, within(1e-12));
     assertThat(confident.confidentCoverage()).isCloseTo(3.0 / 4, within(1e-12));
     assertThat(confident.confidentAgreement()).isCloseTo(2.0 / 3, within(1e-12));

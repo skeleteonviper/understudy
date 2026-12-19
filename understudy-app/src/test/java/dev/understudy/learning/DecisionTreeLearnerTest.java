@@ -64,6 +64,21 @@ class DecisionTreeLearnerTest {
   }
 
   @Test
+  void occasionalMistakesDoNotBecomeRules() {
+    Random random = new Random(5);
+    List<Example> history = IntStream.range(0, 400)
+        .mapToObj(i -> new Example(
+            Map.of("risk", i % 3 == 0 ? "HIGH" : "LOW", "amount", random.nextInt(40_000)),
+            (i % 3 == 0) == (random.nextInt(100) >= 4) ? "\"REFER\"" : "\"APPROVE\""))
+        .toList();
+
+    DecisionTree tree = new DecisionTreeLearner(5, 5).fit(history, List.of("risk", "amount"));
+
+    assertThat(tree.features()).containsOnlyKeys("risk");
+    assertThat(tree.leaves()).hasSize(2).allMatch(leaf -> leaf.confidence() > 0.9);
+  }
+
+  @Test
   void learnsTheSameTreeFromTheSameHistory() {
     JsonMapper json = JsonMapper.builder().build();
     List<Example> history = POLICY.examples(500, 3);
@@ -127,9 +142,9 @@ class DecisionTreeLearnerTest {
 
   @Test
   void ignoresFeaturesThatAreNotScalars() {
-    List<Example> history = List.of(
-        new Example(Map.of("tags", List.of("a"), "amount", 1), "\"LOW\""),
-        new Example(Map.of("tags", List.of("b"), "amount", 9), "\"HIGH\""));
+    List<Example> history = IntStream.range(0, 40)
+        .mapToObj(i -> new Example(Map.of("tags", List.of("a" + i), "amount", i), i < 20 ? "\"LOW\"" : "\"HIGH\""))
+        .toList();
 
     assertThat(LEARNER.fit(history, List.of("tags", "amount")).features()).containsOnlyKeys("amount");
   }

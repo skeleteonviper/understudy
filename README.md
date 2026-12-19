@@ -128,7 +128,7 @@ understudy/
 │       │   ├── config/         Properties, job workers, security
 │       │   └── domain/         Shared types and the BPMN/DMN naming contract
 │       └── resources/
-│           ├── application.yaml, application-postgres.yaml
+│           ├── application.yaml, application-h2.yaml
 │           ├── db/migration/   Flyway schema
 │           ├── graduation/     Child process template
 │           └── static/         Dashboard (plain HTML, CSS, JS)

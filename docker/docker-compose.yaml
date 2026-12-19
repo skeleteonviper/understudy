@@ -1,7 +1,7 @@
 # Local Camunda 8.10 environment for Understudy.
 #
-#   docker compose -f docker/docker-compose.yaml up -d                 # Camunda only
-#   docker compose -f docker/docker-compose.yaml --profile app up -d   # Camunda + Understudy
+#   docker compose -f docker/docker-compose.yaml up -d                 # Camunda + PostgreSQL
+#   docker compose -f docker/docker-compose.yaml --profile app up -d   # the same + Understudy
 #
 # Host ports default to Camunda's standard ones. If another stack already uses them, pick free
 # ports with environment variables (the containers keep their standard ports inside), e.g.
@@ -12,6 +12,7 @@
 #   CAMUNDA_REST_PORT        web apps + REST API   (default 8080)
 #   CAMUNDA_GRPC_PORT        gRPC                  (default 26500)
 #   CAMUNDA_MANAGEMENT_PORT  health and metrics    (default 9600)
+#   UNDERSTUDY_DB_PORT       Understudy's database (default 5432)
 #   UNDERSTUDY_HOST_PORT     Understudy service    (default 8090)
 #   CAMUNDA_VERSION          camunda/camunda tag   (default 8.10.13)
 #
@@ -63,6 +64,26 @@ services:
       camunda-data-init:
         condition: service_completed_successfully
 
+  # Understudy's database. Reachable from this machine only.
+  postgres:
+    container_name: understudy-postgres
+    image: postgres:17-alpine
+    ports:
+      - "127.0.0.1:${UNDERSTUDY_DB_PORT:-5432}:5432"
+    environment:
+      POSTGRES_DB: understudy
+      POSTGRES_USER: understudy
+      POSTGRES_PASSWORD: ${UNDERSTUDY_DB_PASSWORD:-understudy}
+    mem_limit: 256m
+    restart: on-failure
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "understudy", "-d", "understudy"]
+      interval: 5s
+      retries: 20
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks: [understudy]
+
   understudy:
     container_name: understudy-app
     profiles: [app]
@@ -75,14 +96,16 @@ services:
     environment:
       CAMUNDA_REST_ADDRESS: http://orchestration:8080
       CAMUNDA_GRPC_ADDRESS: http://orchestration:26500
+      UNDERSTUDY_DB_URL: jdbc:postgresql://postgres:5432/understudy
+      UNDERSTUDY_DB_PASSWORD: ${UNDERSTUDY_DB_PASSWORD:-understudy}
       UNDERSTUDY_USER: ${UNDERSTUDY_USER:-understudy}
       UNDERSTUDY_PASSWORD: ${UNDERSTUDY_PASSWORD:-understudy}
-    volumes:
-      - understudy-data:/app/data
     restart: on-failure
     networks: [understudy]
     depends_on:
       orchestration:
+        condition: service_healthy
+      postgres:
         condition: service_healthy
 
 networks:
@@ -92,4 +115,4 @@ networks:
 volumes:
   camunda:
   camunda-data:
-  understudy-data:
+  postgres-data:

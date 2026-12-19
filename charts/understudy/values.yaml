@@ -14,7 +14,7 @@ imagePullSecrets: []
 nameOverride: ""
 fullnameOverride: ""
 
-# PostgreSQL that every replica shares (the chart always runs Understudy with Spring profile "postgres").
+# PostgreSQL that every replica shares.
 database:
   # JDBC URL, for example jdbc:postgresql://postgres.example.svc:5432/understudy
   url: ""

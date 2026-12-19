@@ -2,10 +2,10 @@ spring:
   application:
     name: understudy
   datasource:
-    # Local file database. PostgreSQL mode keeps the SQL identical to production (profile "postgres").
-    url: ${UNDERSTUDY_DB_URL:jdbc:h2:file:./data/understudy;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH}
-    username: ${UNDERSTUDY_DB_USER:sa}
-    password: ${UNDERSTUDY_DB_PASSWORD:}
+    # The defaults match the PostgreSQL in docker/docker-compose.yaml.
+    url: ${UNDERSTUDY_DB_URL:jdbc:postgresql://localhost:5432/understudy}
+    username: ${UNDERSTUDY_DB_USER:understudy}
+    password: ${UNDERSTUDY_DB_PASSWORD:understudy}
   flyway:
     enabled: true
   security:
@@ -80,3 +80,11 @@ understudy:
       element-id: triage-claim
       inputs: [claimAmount, claimType, customerTier, priorClaims, policyAgeMonths]
       outcome: triageDecision
+    # An underwriter reviews what an AI agent recommends. Understudy learns when people simply confirm it.
+    - process-id: loan-application
+      element-id: review-recommendation
+      inputs: [aiRecommendation, aiRisk, aiConfidence, affordability, debtRatio, amount, employment]
+      outcome: loanDecision
+      people-only: [REJECT]         # a person always takes adverse decisions
+      limits:
+        amount: {max: 35000}        # larger loans always go to a person

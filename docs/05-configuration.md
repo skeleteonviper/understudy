@@ -150,9 +150,9 @@ How these are used is explained in [graduation and safety](07-graduation-and-saf
 | `server.port` | `UNDERSTUDY_PORT` | `8090` | HTTP port of the API and dashboard |
 | `spring.security.user.name` | `UNDERSTUDY_USER` | `understudy` | The operator in sign-in mode `basic` ([roles](#sign-in-and-roles-understudysecurity)) |
 | `spring.security.user.password` | `UNDERSTUDY_PASSWORD` | `understudy` | Its password. **Change it** for anything beyond a local trial. |
-| `spring.datasource.url` | `UNDERSTUDY_DB_URL` | H2 file `./data/understudy` | JDBC URL |
-| `spring.datasource.username` | `UNDERSTUDY_DB_USER` | `sa` | Database user |
-| `spring.datasource.password` | `UNDERSTUDY_DB_PASSWORD` | empty | Database password |
+| `spring.datasource.url` | `UNDERSTUDY_DB_URL` | `jdbc:postgresql://localhost:5432/understudy` | JDBC URL |
+| `spring.datasource.username` | `UNDERSTUDY_DB_USER` | `understudy` | Database user |
+| `spring.datasource.password` | `UNDERSTUDY_DB_PASSWORD` | `understudy` | Its password. **Change it** for anything beyond a local trial. |
 
 Actuator exposes `health`, `info`, `metrics` and `prometheus` over HTTP. `/actuator/health` is public; the others need the `VIEWER` role ([monitoring](#monitoring-endpoints)). The metrics are listed in [operations](09-operations.md).
 
@@ -418,18 +418,17 @@ Important: as soon as the listener exists, every new user task in the cluster wa
 
 ## PostgreSQL
 
-The `postgres` profile switches the datasource to PostgreSQL. Flyway creates the schema on first start.
+Understudy stores everything in PostgreSQL 14 or newer. Flyway creates the schema on first start. The defaults match the local Docker Compose file; set your own for anything else.
 
-| Variable | Default in profile |
+| Variable | Default |
 |---|---|
 | `UNDERSTUDY_DB_URL` | `jdbc:postgresql://localhost:5432/understudy` |
 | `UNDERSTUDY_DB_USER` | `understudy` |
-| `UNDERSTUDY_DB_PASSWORD` | none (required) |
+| `UNDERSTUDY_DB_PASSWORD` | `understudy` |
 
 Windows (PowerShell):
 
 ```powershell
-$env:SPRING_PROFILES_ACTIVE = "postgres"
 $env:UNDERSTUDY_DB_URL = "jdbc:postgresql://db.example.com:5432/understudy"
 $env:UNDERSTUDY_DB_PASSWORD = "..."
 java -jar understudy-app/target/understudy-app-0.3.0-SNAPSHOT.jar
@@ -438,13 +437,16 @@ java -jar understudy-app/target/understudy-app-0.3.0-SNAPSHOT.jar
 macOS / Linux:
 
 ```bash
-SPRING_PROFILES_ACTIVE=postgres \
 UNDERSTUDY_DB_URL=jdbc:postgresql://db.example.com:5432/understudy \
 UNDERSTUDY_DB_PASSWORD=... \
   java -jar understudy-app/target/understudy-app-0.3.0-SNAPSHOT.jar
 ```
 
-Use PostgreSQL whenever you run more than one replica: all replicas share the one database, which holds all of Understudy's state, graduation proposals included. Understudy writes no files of its own. See [scaling](04-architecture.md#scaling-and-production).
+All replicas share the one database, which holds all of Understudy's state, graduation proposals included. Understudy writes no files of its own. See [scaling](04-architecture.md#scaling-and-production).
+
+**Quick trial without PostgreSQL.** `SPRING_PROFILES_ACTIVE=h2` stores the data in an H2 file under `./data` instead. It is for one instance on your own machine only: H2 can lose the most recent changes when the process is killed.
+
+**Upgrading from 0.2.** The default database used to be that H2 file. To keep using it for a trial, add the `h2` profile. The former `postgres` profile is no longer needed; leaving it set does no harm.
 
 ## Docker Compose variables
 
@@ -456,6 +458,8 @@ Variables read by `docker/docker-compose.yaml`:
 | `CAMUNDA_REST_PORT` | `8080` | Host port for web apps and REST API |
 | `CAMUNDA_GRPC_PORT` | `26500` | Host port for gRPC |
 | `CAMUNDA_MANAGEMENT_PORT` | `9600` | Host port for health and metrics |
+| `UNDERSTUDY_DB_PORT` | `5432` | Host port for PostgreSQL, reachable from this machine only |
+| `UNDERSTUDY_DB_PASSWORD` | `understudy` | PostgreSQL password, also passed to the Understudy container |
 | `UNDERSTUDY_HOST_PORT` | `8090` | Host port for Understudy (profile `app`) |
 | `UNDERSTUDY_USER`, `UNDERSTUDY_PASSWORD` | `understudy` | Passed to the Understudy container |
 
@@ -465,7 +469,8 @@ The demo (`understudy-demo`) reads `demo.*` properties, set on its command line,
 
 | Property | Default | Meaning |
 |---|---|---|
-| `demo.claims` | `300` | Claims (process instances) to start |
+| `demo.story` | `claims` | Which demo to play: `claims`, or `loans` with an AI agent in the process |
+| `demo.claims` | `300` | Claims or loan applications (process instances) to start |
 | `demo.noise` | `0.03` | Probability that a handler deviates from the team policy |
 | `demo.drift` | `false` | Team follows the newer policy (policies younger than 3 months are investigated) |
 | `demo.seed` | `42` | Seed for reproducible claims and behaviour |
@@ -473,5 +478,7 @@ The demo (`understudy-demo`) reads `demo.*` properties, set on its command line,
 | `demo.poll-interval` | `500ms` | Pause between task searches when idle |
 | `demo.idle-timeout` | `60s` | Stop when no task appeared for this long |
 | `demo.max-attempts` | `5` | Attempts per Camunda call when the cluster is briefly unavailable |
+| `demo.ai.url` | none | Base URL of an OpenAI-compatible API that plays the AI analyst of the `loans` story; without it a scripted stand-in does |
+| `demo.ai.model`, `demo.ai.api-key` | none | Model name and API key for it; pass the key as environment variable `DEMO_AI_APIKEY` |
 
 The demo also honours `CAMUNDA_REST_ADDRESS`, `CAMUNDA_GRPC_ADDRESS` and `CAMUNDA_AUTH_METHOD`.

@@ -1,0 +1,100 @@
+{
+  "id": "loan-review-form",
+  "type": "default",
+  "schemaVersion": 19,
+  "executionPlatform": "Camunda Cloud",
+  "executionPlatformVersion": "8.10.0",
+  "components": [
+    {
+      "id": "heading",
+      "type": "text",
+      "text": "# Loan application {{applicationId}}\nThe AI recommends **{{aiRecommendation}}**. You decide."
+    },
+    {
+      "id": "purpose-field",
+      "type": "textarea",
+      "key": "purpose",
+      "label": "What the customer writes",
+      "readonly": true
+    },
+    {
+      "id": "amount-field",
+      "type": "number",
+      "key": "amount",
+      "label": "Amount",
+      "readonly": true
+    },
+    {
+      "id": "employment-field",
+      "type": "textfield",
+      "key": "employment",
+      "label": "Employment",
+      "readonly": true
+    },
+    {
+      "id": "debtRatio-field",
+      "type": "number",
+      "key": "debtRatio",
+      "label": "Share of income that goes into debt (%)",
+      "readonly": true
+    },
+    {
+      "id": "affordability-field",
+      "type": "textfield",
+      "key": "affordability",
+      "label": "Affordability rules say",
+      "readonly": true
+    },
+    {
+      "id": "aiRecommendation-field",
+      "type": "textfield",
+      "key": "aiRecommendation",
+      "label": "AI recommendation",
+      "readonly": true
+    },
+    {
+      "id": "aiRisk-field",
+      "type": "textfield",
+      "key": "aiRisk",
+      "label": "AI risk rating",
+      "readonly": true
+    },
+    {
+      "id": "aiConfidence-field",
+      "type": "number",
+      "key": "aiConfidence",
+      "label": "AI confidence (%)",
+      "readonly": true
+    },
+    {
+      "id": "aiReason-field",
+      "type": "textarea",
+      "key": "aiReason",
+      "label": "Why the AI recommends this",
+      "readonly": true
+    },
+    {
+      "id": "decision-field",
+      "type": "radio",
+      "key": "loanDecision",
+      "label": "Your decision",
+      "validate": {
+        "required": true
+      },
+      "values": [
+        {
+          "label": "Approve",
+          "value": "APPROVE"
+        },
+        {
+          "label": "Refer to a senior officer",
+          "value": "REFER"
+        },
+        {
+          "label": "Reject",
+          "value": "REJECT"
+        }
+      ]
+    }
+  ]
+}

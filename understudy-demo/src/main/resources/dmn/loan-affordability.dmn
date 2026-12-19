@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/"
+             id="loan-affordability-definitions" name="Loan affordability" namespace="http://understudy.dev/demo">
+  <decision id="loan-affordability" name="Loan affordability">
+    <decisionTable id="loan-affordability-table" hitPolicy="FIRST">
+      <input id="debt-ratio" label="Share of income that goes into debt (%)">
+        <inputExpression id="debt-ratio-expression" typeRef="number">
+          <text>debtRatio</text>
+        </inputExpression>
+      </input>
+      <output id="affordability-output" name="affordability" typeRef="string" />
+      <rule id="rule-1">
+        <inputEntry id="rule-1-in">
+          <text>&lt;= 35</text>
+        </inputEntry>
+        <outputEntry id="rule-1-out">
+          <text>"COMFORTABLE"</text>
+        </outputEntry>
+      </rule>
+      <rule id="rule-2">
+        <inputEntry id="rule-2-in">
+          <text>&lt;= 45</text>
+        </inputEntry>
+        <outputEntry id="rule-2-out">
+          <text>"TIGHT"</text>
+        </outputEntry>
+      </rule>
+      <rule id="rule-3">
+        <inputEntry id="rule-3-in">
+          <text>-</text>
+        </inputEntry>
+        <outputEntry id="rule-3-out">
+          <text>"TOO_HIGH"</text>
+        </outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+</definitions>
