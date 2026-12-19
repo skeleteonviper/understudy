@@ -38,6 +38,7 @@ public class UnderstudyMetrics {
   static final String SCORED = "understudy.shadow.scored";
   static final String ROUTES = "understudy.routes";
   static final String TRAINED = "understudy.challengers.trained";
+  static final String READINGS = "understudy.readings";
   static final String GRADUATIONS = "understudy.graduations";
   static final String DEPLOYMENTS = "understudy.deployments";
   static final String DEMOTIONS = "understudy.demotions";
@@ -101,6 +102,11 @@ public class UnderstudyMetrics {
   public void routed(TaskRef task, RouteDecision decision) {
     count(ROUTES, "Cases of graduated tasks routed",
         task(task).and("route", name(decision.route())).and("cause", name(decision.cause())));
+  }
+
+  /** The language model was asked about a case's free text. */
+  public void read(TaskRef task, boolean answered) {
+    count(READINGS, "Free texts read by the language model", task(task).and("result", answered ? "answered" : "failed"));
   }
 
   public void trained(TaskRef task) {

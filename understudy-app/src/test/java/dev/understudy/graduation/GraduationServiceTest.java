@@ -84,7 +84,7 @@ class GraduationServiceTest {
     // graduation files belong to a stored challenger version
     ChallengerRepository stored = new ChallengerRepository(database.jdbc(), database.json());
     for (int version = 1; version <= 3; version++) {
-      stored.insert(TASK, version, Fixtures.tree(), shadow.backtest(), "trained");
+      stored.insert(TASK, version, Fixtures.tree(), shadow.backtest(), null, "trained");
     }
     when(challengers.current(TASK)).thenReturn(Optional.of(shadow));
     when(challengers.liveStats(shadow)).thenReturn(new AgreementStats(20, 0, 20, 12, 12));
@@ -153,7 +153,7 @@ class GraduationServiceTest {
     order.verify(graduator).rewrite(eq(ORIGINAL_XML), spec.capture());
     order.verify(challengers).markGraduated(shadow);
     assertThat(spec.getValue()).isEqualTo(new GraduationSpec(
-        TASK, shadow.decisionId(), Fixtures.OUTCOME, 3, Fixtures.properties().workers().routeJobType()));
+        TASK, shadow.decisionId(), Fixtures.OUTCOME, 3, Fixtures.properties().workers().routeJobType(), null));
   }
 
   @Test
@@ -280,7 +280,7 @@ class GraduationServiceTest {
         challengers, proposals, definitions, graduator, new DmnExporter(), new GraduationReport(), client,
         new TransactionTemplate(database.transactions()),
         new UnderstudyProperties(defaults.workers(), defaults.tasks(), defaults.learning(),
-            new Graduation(0.9, 0.95, 10, 0.05, 0.9, 10, 0.7, 1, true)));
+            new Graduation(0.9, 0.95, 10, 0.05, 0.9, 10, 0.7, 1, true), defaults.reader()));
 
     assertThatThrownBy(() -> strict.deploy(TASK))
         .isInstanceOf(ConflictException.class)

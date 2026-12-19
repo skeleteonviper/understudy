@@ -28,6 +28,7 @@ Each entry opts one user task into learning. Understudy reads and stores only th
 | `outcome` | yes | Variable the person's decision is written to (the label). Must hold a string, number or boolean |
 | `people-only` | no | Decisions only a person may take, for example `[REJECT]`. Never automated, however certain |
 | `limits` | no | Bounds for numeric inputs, for example `claimAmount: {min: 0, max: 5000}`. A case outside them always goes to a person |
+| `readings` | no | Inputs a language model reads from free text. See [free text](#free-text-understudyreader) |
 
 Default (the demo task):
 
@@ -68,6 +69,39 @@ Tips:
 | `holdout-fraction` | `0.2` | 0.05 to 0.5 | Newest share of decisions held back to backtest a challenger. |
 | `auto-train-interval` | `PT30S` | ISO-8601 duration | How often tasks without a challenger are checked for automatic first training. |
 
+## Free text (`understudy.reader`)
+
+Some decisions depend on text: an email, a damage description. A policy can list questions about such a variable, and a language model answers them. The answers become ordinary inputs of the challenger. **The model only reads; it never decides.** The decision stays in DMN rules people can check.
+
+```yaml
+understudy:
+  reader:
+    url: http://localhost:11434/v1     # any OpenAI-compatible API: Ollama, vLLM, OpenAI, Azure OpenAI, a gateway
+    model: qwen3
+    api-key: ${UNDERSTUDY_READER_API_KEY:}
+  tasks:
+    - process-id: claim-triage
+      element-id: triage-claim
+      inputs: [claimAmount]
+      outcome: triageDecision
+      readings:
+        injury:
+          from: description
+          question: Does the customer report that a person was injured?
+          answers: ["YES", "NO"]       # quote YES and NO, YAML reads them as booleans otherwise
+```
+
+| Property | Default | Meaning |
+|---|---|---|
+| `url`, `model` | | Required when any task has `readings` |
+| `api-key` | none | Sent as a bearer token |
+| `timeout` | `PT30S` | Longest wait for one answer |
+| `max-text-length` | `20000` | Longer texts are not read; a person decides |
+| `parallel` | `4` | Texts each replica reads at once |
+| `interval` | `PT2S` | How often waiting texts are looked for |
+
+The text is sent to the configured model, so choose one that may see it. Understudy deletes its own copy as soon as the text is read and keeps only the answers. How failures and manipulated texts are handled is explained in [graduation and safety](07-graduation-and-safety.md#free-text-read-by-a-language-model).
+
 ## Graduation and drift (`understudy.graduation`)
 
 | Property | Default | Allowed | Meaning |
@@ -90,6 +124,7 @@ How these are used is explained in [graduation and safety](07-graduation-and-saf
 |---|---|---|
 | `capture-job-type` | `understudy-capture` | Job type of the cluster's global user task listener. Must match the listener's `type`. |
 | `route-job-type` | `understudy-route` | Job type written into the route step of generated BPMN. Changing it does not update processes already graduated. |
+| `read-job-type` | `understudy-read` | Job type of the read step in generated processes of tasks with `readings` |
 
 ## Service settings
 

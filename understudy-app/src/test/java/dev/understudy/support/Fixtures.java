@@ -5,6 +5,7 @@ import dev.understudy.challenger.ChallengerStatus;
 import dev.understudy.config.UnderstudyProperties;
 import dev.understudy.config.UnderstudyProperties.Graduation;
 import dev.understudy.config.UnderstudyProperties.Learning;
+import dev.understudy.config.UnderstudyProperties.Reader;
 import dev.understudy.config.UnderstudyProperties.TaskPolicy;
 import dev.understudy.config.UnderstudyProperties.Workers;
 import dev.understudy.domain.TaskRef;
@@ -14,6 +15,7 @@ import dev.understudy.learning.DecisionTree.Condition;
 import dev.understudy.learning.DecisionTree.Node;
 import dev.understudy.learning.FeatureType;
 import dev.understudy.metrics.UnderstudyMetrics;
+import dev.understudy.reader.Reading;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
@@ -36,11 +38,27 @@ public final class Fixtures {
 
   public static UnderstudyProperties properties() {
     return new UnderstudyProperties(
-        new Workers("understudy-capture", "understudy-route"),
+        new Workers("understudy-capture", "understudy-route", "understudy-read"),
         List.of(new TaskPolicy(TASK.processId(), TASK.elementId(), List.of("claimAmount", "claimType"), OUTCOME,
-            List.of(), Map.of())),
+            List.of(), Map.of(), Map.of())),
         new Learning(3, 2, 10, 0.2, Duration.ofSeconds(30)),
-        GRADUATION);
+        GRADUATION,
+        new Reader("", "", "", Duration.ofSeconds(5), 20_000, 4));
+  }
+
+  public static final Map<String, Reading> READINGS =
+      Map.of("injury", new Reading("description", "Does the text mention an injury?", List.of("YES", "NO")));
+
+  /** The same task, with an injury question answered from the claim's description by the given model. */
+  public static UnderstudyProperties readingProperties(String modelUrl) {
+    UnderstudyProperties plain = properties();
+    return new UnderstudyProperties(
+        plain.workers(),
+        List.of(new TaskPolicy(
+            TASK.processId(), TASK.elementId(), List.of("claimAmount"), OUTCOME, List.of(), Map.of(), READINGS)),
+        plain.learning(),
+        plain.graduation(),
+        new Reader(modelUrl, "test-model", "test-key", Duration.ofSeconds(5), 20_000, 4));
   }
 
   /** Metrics into a registry of their own, for tests that do not look at them. */
@@ -66,6 +84,6 @@ public final class Fixtures {
 
   public static Challenger challenger(int version, ChallengerStatus status) {
     Instant now = Instant.now();
-    return new Challenger(version, TASK, version, status, null, tree(), new Backtest(40, 10, 1, 0.8, 1), now, now);
+    return new Challenger(version, TASK, version, status, null, tree(), new Backtest(40, 10, 1, 0.8, 1), null, now, now);
   }
 }

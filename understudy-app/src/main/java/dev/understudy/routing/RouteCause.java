@@ -13,6 +13,8 @@ public enum RouteCause {
   NO_RESULT(Route.HUMAN),
   ABSTAINED(Route.HUMAN),
   LOW_CONFIDENCE(Route.HUMAN),
+  /** Another language model reads the text than the one the evidence was gathered with. */
+  READER_CHANGED(Route.HUMAN),
   /** The single rule has too little evidence, lost it, or takes a decision reserved for people. */
   RULE_NOT_ALLOWED(Route.HUMAN),
   AUDIT_SAMPLE(Route.HUMAN),

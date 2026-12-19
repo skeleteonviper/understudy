@@ -19,22 +19,29 @@ import java.util.Optional;
  * @param trainedOn number of past decisions it was learned from
  * @param familiar the values of each numeric input it may judge: the range seen in past decisions, narrowed by the
  *     policy's limits. Trees stored before ranges existed have none
+ * @param known the categories of each text input seen in past decisions, as {@link Literal}s; a new one is unfamiliar
  */
-public record DecisionTree(Map<String, FeatureType> features, Node root, int trainedOn, Map<String, Range> familiar) {
+public record DecisionTree(
+    Map<String, FeatureType> features,
+    Node root,
+    int trainedOn,
+    Map<String, Range> familiar,
+    Map<String, List<String>> known) {
 
   public DecisionTree {
     features = Collections.unmodifiableMap(new LinkedHashMap<>(features));
     familiar = familiar == null ? Map.of() : Map.copyOf(familiar);
+    known = known == null ? Map.of() : Map.copyOf(known);
   }
 
-  /** A tree without range limits. */
+  /** A tree that judges any value of the right type. */
   public DecisionTree(Map<String, FeatureType> features, Node root, int trainedOn) {
-    this(features, root, trainedOn, Map.of());
+    this(features, root, trainedOn, Map.of(), Map.of());
   }
 
   /**
    * Predicts what a person would decide. Abstains (empty) when any input the tree relies on is
-   * missing, has an unexpected type or lies outside the familiar range: in that case a person must decide.
+   * missing, has an unexpected type or is unfamiliar: in that case a person must decide.
    */
   public Optional<Verdict> predict(Map<String, ?> inputs) {
     boolean complete = features.entrySet().stream()
@@ -53,7 +60,11 @@ public record DecisionTree(Map<String, FeatureType> features, Node root, int tra
 
   private boolean isFamiliar(String feature, Object value) {
     Range range = familiar.get(feature);
-    return range == null || value instanceof Number number && range.contains(number.doubleValue());
+    if (range != null && !(value instanceof Number number && range.contains(number.doubleValue()))) {
+      return false;
+    }
+    List<String> categories = known.get(feature);
+    return categories == null || Literal.of(value).filter(categories::contains).isPresent();
   }
 
   /** The leaves in rule order (R1, R2, ...). */

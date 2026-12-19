@@ -102,6 +102,9 @@ public class RoutingService {
     if (confidence == null || confidence < minConfidence) {
       return new RouteDecision(RouteCause.LOW_CONFIDENCE, "confidence below %s".formatted(minConfidence), confidence);
     }
+    if (challengers.readerChanged(challenger)) {
+      return new RouteDecision(RouteCause.READER_CHANGED, "the language model or its questions changed", confidence);
+    }
     if (challengers.ruleEvidence(challenger).stream()
         .noneMatch(rule -> rule.automated() && rule.ruleId().equals(result.get(OUTPUT_RULE)))) {
       return new RouteDecision(RouteCause.RULE_NOT_ALLOWED,

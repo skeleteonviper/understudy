@@ -2,7 +2,8 @@
 <!--
   Template for the child process Understudy generates when it graduates a user task. Comments outside
   the root element are not copied into generated files. Double-brace placeholders are replaced with
-  XML-escaped values by dev.understudy.graduation.BpmnGraduator. The user task named "Placeholder" is
+  XML-escaped values by dev.understudy.graduation.BpmnGraduator. Text between the READ markers is only kept for (#) or
+  without (^) a step that reads free text. The user task named "Placeholder" is
   replaced by a copy of the graduated user task (same id, form, assignment and headers) that keeps the
   placeholder's flows and diagram shape.
 -->
@@ -24,11 +25,21 @@
     <bpmn:startEvent id="understudy_start" name="Decision needed">
       <bpmn:outgoing>understudy_flow_start</bpmn:outgoing>
     </bpmn:startEvent>
-    <bpmn:businessRuleTask id="understudy_decides" name="Understudy decides">
+    {{#READ}}<bpmn:serviceTask id="understudy_reads" name="AI reads the text">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="{{READ_JOB_TYPE}}" retries="3" />
+        <zeebe:taskHeaders>
+          <zeebe:header key="{{HEADER_TASK}}" value="{{TASK_REF}}" />
+        </zeebe:taskHeaders>
+      </bpmn:extensionElements>
+      <bpmn:incoming>understudy_flow_start</bpmn:incoming>
+      <bpmn:outgoing>understudy_flow_read</bpmn:outgoing>
+    </bpmn:serviceTask>
+    {{/READ}}<bpmn:businessRuleTask id="understudy_decides" name="Understudy decides">
       <bpmn:extensionElements>
         <zeebe:calledDecision decisionId="{{DECISION_ID}}" resultVariable="{{VARIABLE_RESULT}}" bindingType="deployment" />
       </bpmn:extensionElements>
-      <bpmn:incoming>understudy_flow_start</bpmn:incoming>
+      <bpmn:incoming>{{#READ}}understudy_flow_read{{/READ}}{{^READ}}understudy_flow_start{{/READ}}</bpmn:incoming>
       <bpmn:outgoing>understudy_flow_decided</bpmn:outgoing>
     </bpmn:businessRuleTask>
     <bpmn:serviceTask id="understudy_routes" name="Understudy routes">
@@ -64,8 +75,9 @@
     <bpmn:endEvent id="understudy_end_person" name="Decided by a person">
       <bpmn:incoming>understudy_flow_person</bpmn:incoming>
     </bpmn:endEvent>
-    <bpmn:sequenceFlow id="understudy_flow_start" sourceRef="understudy_start" targetRef="understudy_decides" />
-    <bpmn:sequenceFlow id="understudy_flow_decided" sourceRef="understudy_decides" targetRef="understudy_routes" />
+    <bpmn:sequenceFlow id="understudy_flow_start" sourceRef="understudy_start" targetRef="{{#READ}}understudy_reads{{/READ}}{{^READ}}understudy_decides{{/READ}}" />
+    {{#READ}}<bpmn:sequenceFlow id="understudy_flow_read" sourceRef="understudy_reads" targetRef="understudy_decides" />
+    {{/READ}}<bpmn:sequenceFlow id="understudy_flow_decided" sourceRef="understudy_decides" targetRef="understudy_routes" />
     <bpmn:sequenceFlow id="understudy_flow_routed" sourceRef="understudy_routes" targetRef="understudy_confident" />
     <bpmn:sequenceFlow id="understudy_flow_auto" name="Yes" sourceRef="understudy_confident" targetRef="understudy_apply">
       <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">={{VARIABLE_ROUTE}} = "{{ROUTE_AUTO}}"</bpmn:conditionExpression>
@@ -77,12 +89,19 @@
   <bpmndi:BPMNDiagram id="BPMNDiagram_{{CHILD_PROCESS_ID}}">
     <bpmndi:BPMNPlane id="BPMNPlane_{{CHILD_PROCESS_ID}}" bpmnElement="{{CHILD_PROCESS_ID}}">
       <bpmndi:BPMNShape id="understudy_start_di" bpmnElement="understudy_start">
-        <dc:Bounds x="152" y="182" width="36" height="36" />
+        <dc:Bounds x="{{#READ}}-8{{/READ}}{{^READ}}152{{/READ}}" y="182" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="129" y="225" width="82" height="14" />
+          <dc:Bounds x="{{#READ}}-31{{/READ}}{{^READ}}129{{/READ}}" y="225" width="82" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="understudy_decides_di" bpmnElement="understudy_decides">
+      {{#READ}}<bpmndi:BPMNShape id="understudy_reads_di" bpmnElement="understudy_reads">
+        <dc:Bounds x="80" y="160" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="understudy_flow_read_di" bpmnElement="understudy_flow_read">
+        <di:waypoint x="180" y="200" />
+        <di:waypoint x="240" y="200" />
+      </bpmndi:BPMNEdge>
+      {{/READ}}<bpmndi:BPMNShape id="understudy_decides_di" bpmnElement="understudy_decides">
         <dc:Bounds x="240" y="160" width="100" height="80" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="understudy_routes_di" bpmnElement="understudy_routes">
@@ -113,8 +132,8 @@
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNEdge id="understudy_flow_start_di" bpmnElement="understudy_flow_start">
-        <di:waypoint x="188" y="200" />
-        <di:waypoint x="240" y="200" />
+        <di:waypoint x="{{#READ}}28{{/READ}}{{^READ}}188{{/READ}}" y="200" />
+        <di:waypoint x="{{#READ}}80{{/READ}}{{^READ}}240{{/READ}}" y="200" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="understudy_flow_decided_di" bpmnElement="understudy_flow_decided">
         <di:waypoint x="340" y="200" />

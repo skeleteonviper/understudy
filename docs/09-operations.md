@@ -50,6 +50,7 @@ Tags are kept low-cardinality. A task is tagged with its `process` (BPMN process
 | `understudy.shadow.predictions` | `process`, `element`, `result` | Shadow predictions for new tasks. `result`: `confident` (at or above `min-confidence`), `low_confidence`, `abstained` (an input was missing). A redelivered listener job is counted once. |
 | `understudy.shadow.scored` | `process`, `element`, `result`, `confident` | Shadow predictions compared with the person's decision. `result`: `agreed`, `disagreed`, `abstained`. `confident`: `true` for predictions graduation would automate. After graduation these are the audit sample and the uncertain cases. |
 | `understudy.routes` | `process`, `element`, `route`, `cause` | Cases of graduated processes routed by the route worker. `route`: `auto` or `human`. `cause`: the safeguard that decided, see below. |
+| `understudy.readings` | `process`, `element`, `result` | Free texts read by the language model: `answered` or `failed`. Failed texts go to a person |
 | `understudy.challengers.trained` | `process`, `element` | Challengers trained, automatically or on request. |
 | `understudy.graduations` | `process`, `element` | Challengers graduated, including graduating again after a demotion. |
 | `understudy.deployments` | `process`, `element` | Graduation proposals deployed to the cluster through the API. |

@@ -5,7 +5,11 @@ import dev.understudy.learning.Backtest;
 import dev.understudy.learning.DecisionTree;
 import java.time.Instant;
 
-/** One trained version of a task's challenger model, with its status and backtest. */
+/**
+ * One trained version of a task's challenger model, with its status and backtest.
+ *
+ * @param reader the language model and questions its text inputs come from, or null when it reads no text
+ */
 public record Challenger(
     long id,
     TaskRef task,
@@ -14,6 +18,7 @@ public record Challenger(
     String statusReason,
     DecisionTree tree,
     Backtest backtest,
+    String reader,
     Instant createdAt,
     Instant statusChangedAt) {
 

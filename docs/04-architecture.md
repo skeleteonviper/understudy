@@ -35,6 +35,7 @@ flowchart LR
 | Package | Component | Responsibility |
 |---|---|---|
 | `capture` | `CaptureJobHandler` | Handles jobs of the global user task listener (CREATING, COMPLETING, CANCELING). Records the event, then completes the job without variables. Fails open. |
+| `reader` | `TextReader`, `ReadJobHandler` | Asks the language model a policy's questions about free text. `capture.TextReadingService` runs it in the background. |
 | `capture` | `CaptureService`, `ObservationRepository` | Turns events into observation rows. Applies the allow-list. Triggers shadow prediction and scoring. |
 | `challenger` | `ChallengerService` | Training, readiness checks, graduation status, demotion. Every threshold rule lives here. |
 | `challenger` | `ShadowService`, `PredictionRepository` | Records the current challenger's prediction when a task is created; scores it when the person decides; demotes on drift. |
@@ -202,6 +203,7 @@ People are the default. A case is routed `auto` only if all of these hold, check
 | `understudyResult` is present | `no challenger result` | `no_result` |
 | The DMN returned a decision (no guard rule matched) | `challenger abstained: missing or unfamiliar input: ...` | `abstained` |
 | Confidence is at least `min-confidence` | `confidence below 0.9` | `low_confidence` |
+| The language model and questions are the ones the evidence was gathered with | `the language model or its questions changed` | `reader_changed` |
 | The rule has enough evidence of its own and its decision is not reserved for people | `rule R3 may not decide on its own` | `rule_not_allowed` |
 | The case is not drawn for the audit sample (`human-sample-rate`) | `audit sample` | `audit_sample` |
 
@@ -354,6 +356,10 @@ The files of graduation proposals, so every replica serves and deploys the same 
 | `agreed` | BOOLEAN | Set when the person decided; null for abstentions |
 | `review`, `review_note`, `reviewed_by`, `reviewed_at` | | A second person's verdict on a disagreement: `PERSON` or `CHALLENGER` was right |
 | `created_at`, `scored_at` | timestamp with time zone | |
+
+### `pending_text`
+
+Texts waiting for the language model. A row is deleted as soon as its text is read or given up after five attempts. `claimed_until` is a lease: one replica works on the text until then, and it doubles as the retry delay.
 
 ### `routing`
 

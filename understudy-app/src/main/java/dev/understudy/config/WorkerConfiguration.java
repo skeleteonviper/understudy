@@ -2,6 +2,7 @@ package dev.understudy.config;
 
 import dev.understudy.capture.CaptureJobHandler;
 import dev.understudy.domain.ProcessContract;
+import dev.understudy.reader.ReadJobHandler;
 import dev.understudy.routing.RouteJobHandler;
 import io.camunda.client.CamundaClient;
 import io.camunda.client.api.worker.JobWorker;
@@ -9,9 +10,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Opens Understudy's two job workers. They are built explicitly rather than with {@code @JobWorker}
+ * Opens Understudy's job workers. They are built explicitly rather than with {@code @JobWorker}
  * so their job types and fetched variables come from validated {@link UnderstudyProperties}, and
- * so neither worker ever fetches a variable outside the configured allow-lists.
+ * so no worker ever fetches a variable outside the configured allow-lists.
  */
 @Configuration(proxyBeanMethods = false)
 public class WorkerConfiguration {
@@ -35,6 +36,18 @@ public class WorkerConfiguration {
         .handler(handler)
         .name("understudy-route")
         .fetchVariables(ProcessContract.VARIABLE_RESULT)
+        .open();
+  }
+
+  /** Answers the policies' questions about free text in graduated processes. */
+  @Bean(destroyMethod = "close")
+  JobWorker readWorker(CamundaClient client, ReadJobHandler handler, UnderstudyProperties properties) {
+    return client.newWorker()
+        .jobType(properties.workers().readJobType())
+        .handler(handler)
+        .timeout(properties.reader().timeout().multipliedBy(2))
+        .name("understudy-read")
+        .fetchVariables(properties.textVariables())
         .open();
   }
 }

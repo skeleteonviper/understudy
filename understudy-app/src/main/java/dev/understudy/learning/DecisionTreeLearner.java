@@ -49,7 +49,7 @@ public final class DecisionTreeLearner {
 
   /**
    * Learns like {@link #fit(List, List)} and keeps the tree to familiar ground: it abstains outside the numeric
-   * ranges seen in the examples and outside the given limits.
+   * ranges and the categories seen in the examples, and outside the given limits.
    *
    * @param limits bounds for numeric features; a limited feature is always checked, even if no rule uses it
    * @throws IllegalArgumentException also when a limited feature is not a number in the past decisions
@@ -83,7 +83,15 @@ public final class DecisionTreeLearner {
         familiar.put(name, limits.containsKey(name) ? seen.and(limits.get(name)) : seen);
       }
     });
-    return new DecisionTree(used, root, usable.size(), familiar);
+    Map<String, List<String>> known = new LinkedHashMap<>();
+    used.forEach((name, type) -> {
+      if (type == FeatureType.STRING) {
+        known.put(name, usable.stream()
+            .flatMap(example -> Literal.of(example.features().get(name)).stream())
+            .distinct().sorted().toList());
+      }
+    });
+    return new DecisionTree(used, root, usable.size(), familiar, known);
   }
 
   private static Range seenRange(List<Example> examples, String feature) {

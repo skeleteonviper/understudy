@@ -2,6 +2,7 @@ package dev.understudy.config;
 
 import dev.understudy.domain.TaskRef;
 import dev.understudy.learning.Range;
+import dev.understudy.reader.Reading;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
@@ -10,11 +11,14 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.stream.Stream;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
@@ -26,7 +30,15 @@ public record UnderstudyProperties(
     @Valid @DefaultValue Workers workers,
     @DefaultValue List<@Valid TaskPolicy> tasks,
     @Valid @DefaultValue Learning learning,
-    @Valid @DefaultValue Graduation graduation) {
+    @Valid @DefaultValue Graduation graduation,
+    @Valid @DefaultValue Reader reader) {
+
+  public UnderstudyProperties {
+    if (reader != null && tasks != null && (reader.url().isBlank() || reader.model().isBlank())
+        && tasks.stream().anyMatch(policy -> !policy.readings().isEmpty())) {
+      throw new IllegalArgumentException("Tasks with readings need understudy.reader.url and understudy.reader.model");
+    }
+  }
 
   /**
    * Zeebe treats an empty fetch-variables list as "fetch everything". When no task is configured,
@@ -37,7 +49,31 @@ public record UnderstudyProperties(
   /** Job types Understudy works on. They must match the cluster's global listener and the BPMN. */
   public record Workers(
       @NotBlank @DefaultValue("understudy-capture") String captureJobType,
-      @NotBlank @DefaultValue("understudy-route") String routeJobType) {}
+      @NotBlank @DefaultValue("understudy-route") String routeJobType,
+      @NotBlank @DefaultValue("understudy-read") String readJobType) {}
+
+  /**
+   * The language model that answers the policies' questions about free text, behind an OpenAI-compatible API.
+   *
+   * @param url base URL including the version, e.g. {@code http://localhost:11434/v1} for Ollama
+   * @param apiKey sent as a bearer token; empty for none
+   * @param maxTextLength longer texts are not read, and a person decides
+   * @param parallel texts each replica reads at once
+   */
+  public record Reader(
+      @DefaultValue("") String url,
+      @DefaultValue("") String model,
+      @DefaultValue("") String apiKey,
+      @NotNull @DefaultValue("PT30S") Duration timeout,
+      @Min(1) @DefaultValue("20000") int maxTextLength,
+      @Min(1) @DefaultValue("4") int parallel) {
+
+    /** Never prints the key. */
+    @Override
+    public String toString() {
+      return "Reader[url=%s, model=%s, timeout=%s]".formatted(url, model, timeout);
+    }
+  }
 
   /**
    * Opts one user task into learning. Only the listed variables are ever read or stored: Understudy
@@ -47,6 +83,7 @@ public record UnderstudyProperties(
    * @param outcome the variable the person's decision is written to (the label)
    * @param peopleOnly decisions only a person may take, e.g. a rejection; never automated, however certain
    * @param limits bounds for numeric inputs; a case outside them always goes to a person
+   * @param readings inputs a language model reads from free text, by input name
    */
   public record TaskPolicy(
       @NotBlank String processId,
@@ -54,10 +91,20 @@ public record UnderstudyProperties(
       @NotEmpty List<@NotBlank String> inputs,
       @NotBlank String outcome,
       @DefaultValue List<@NotBlank String> peopleOnly,
-      Map<@NotBlank String, @NotNull Range> limits) {
+      Map<@NotBlank String, @NotNull Range> limits,
+      Map<@NotBlank String, @NotNull @Valid Reading> readings) {
 
     public TaskPolicy {
       limits = limits == null ? Map.of() : Map.copyOf(limits);
+      readings = readings == null ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(readings));
+      if (inputs != null && inputs.stream().anyMatch(readings::containsKey)) {
+        throw new IllegalArgumentException("A reading of %s has the name of an input".formatted(elementId));
+      }
+    }
+
+    /** Everything a challenger may learn from: the process's own variables and the answers read from text. */
+    public List<String> features() {
+      return Stream.concat(inputs.stream(), readings.keySet().stream()).toList();
     }
 
     public TaskRef ref() {
@@ -106,11 +153,29 @@ public record UnderstudyProperties(
     return tasks.stream().filter(policy -> policy.ref().equals(ref)).findFirst();
   }
 
+  /**
+   * Identifies the model and questions behind a task's readings. Evidence is only valid for the reader it was gathered
+   * with, so a challenger keeps this value and stops deciding when it changes. Null when the task reads no text.
+   */
+  public String readerOf(TaskRef task) {
+    return policy(task).filter(policy -> !policy.readings().isEmpty())
+        .map(policy -> reader.model() + "#" + Integer.toHexString(policy.readings().toString().hashCode()))
+        .orElse(null);
+  }
+
+  /** The variables that hold text to read: all the read worker asks Zeebe for. */
+  public List<String> textVariables() {
+    List<String> names = tasks.stream()
+        .flatMap(policy -> policy.readings().values().stream()).map(Reading::from).distinct().toList();
+    return names.isEmpty() ? List.of(NO_VARIABLES) : names;
+  }
+
   /** Every variable any policy needs: the only variables the capture worker asks Zeebe for. */
   public List<String> capturedVariables() {
     Set<String> names = new LinkedHashSet<>();
     tasks.forEach(policy -> {
-      names.addAll(policy.inputs());
+      names.addAll(policy.features());
+      policy.readings().values().forEach(reading -> names.add(reading.from()));
       names.add(policy.outcome());
     });
     return names.isEmpty() ? List.of(NO_VARIABLES) : List.copyOf(names);

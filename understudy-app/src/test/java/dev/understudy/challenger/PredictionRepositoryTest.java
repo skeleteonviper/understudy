@@ -25,7 +25,7 @@ class PredictionRepositoryTest {
   private final PredictionRepository predictions = new PredictionRepository(database.jdbc(), database.json());
   private final ObservationRepository observations = new ObservationRepository(database.jdbc(), database.json());
   private final long challengerId = new ChallengerRepository(database.jdbc(), database.json())
-      .insert(TASK, 1, Fixtures.tree(), new Backtest(40, 10, 1, 1, 1), "trained")
+      .insert(TASK, 1, Fixtures.tree(), new Backtest(40, 10, 1, 1, 1), null, "trained")
       .orElseThrow()
       .id();
 

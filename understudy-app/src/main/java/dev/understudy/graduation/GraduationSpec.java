@@ -14,9 +14,15 @@ import java.util.Objects;
  * @param challengerVersion the challenger version the DMN was generated from, recorded as a task
  *     header so every routed case can be traced back to it
  * @param routeJobType the job type of Understudy's route worker
+ * @param readJobType the job type of the step that reads free text before the decision, or null for no such step
  */
 public record GraduationSpec(
-    TaskRef task, String decisionId, String outcomeVariable, int challengerVersion, String routeJobType) {
+    TaskRef task,
+    String decisionId,
+    String outcomeVariable,
+    int challengerVersion,
+    String routeJobType,
+    String readJobType) {
 
   private static final String CHILD_PROCESS_PREFIX = "understudy_process_";
 
