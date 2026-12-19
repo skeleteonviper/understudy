@@ -5,7 +5,7 @@
 
 Understudy watches how people complete Camunda 8 user tasks, learns a decision model in shadow mode, measures how often it agrees with them on live work, and graduates the task to a DMN decision only when the evidence says it is safe.
 
-Status: v0.2 (early, working end to end; no production reference yet). License: [Apache-2.0](LICENSE). Built for Camunda 8.10 (Orchestration Cluster, Java client, Spring Boot 4.2). It does not support Camunda 7.
+Status: v0.3 (early, working end to end; no production reference yet). License: [Apache-2.0](LICENSE). Built for Camunda 8.10 (Orchestration Cluster, Java client, Spring Boot 4.2). It does not support Camunda 7.
 
 ## The problem
 
