@@ -473,8 +473,8 @@ The demo (`understudy-demo`) reads `demo.*` properties, set on its command line,
 
 | Property | Default | Meaning |
 |---|---|---|
-| `demo.story` | `claims` | Which demo to play: `claims`, or `loans` with an AI agent in the process |
-| `demo.claims` | `300` | Claims or loan applications (process instances) to start |
+| `demo.story` | `claims` | Which demo to play: `claims`, `loans` with an AI agent in the process, or `issues` with [live GitHub issues](12-live-issue-desk.md) |
+| `demo.claims` | `300` | Claims, loan applications or past issues (process instances) to start |
 | `demo.noise` | `0.03` | Probability that a handler deviates from the team policy |
 | `demo.drift` | `false` | Team follows the newer policy (policies younger than 3 months are investigated) |
 | `demo.seed` | `42` | Seed for reproducible claims and behaviour |
@@ -485,5 +485,10 @@ The demo (`understudy-demo`) reads `demo.*` properties, set on its command line,
 | `demo.ai.url` | none | Base URL of an OpenAI-compatible API that plays the AI analyst of the `loans` story; without it a scripted stand-in does |
 | `demo.ai.model`, `demo.ai.api-key` | none | Model name and API key for it; pass the key as environment variable `DEMO_AI_APIKEY` |
 | `demo.ai.reasoning-effort` | none | `none` switches a model's thinking off; much faster |
+| `demo.issues.repository` | `spring-projects/spring-boot` | Public project of the `issues` story; its labels must follow the scheme of the Spring projects |
+| `demo.issues.since` | `2026-07-01T00:00:00Z` | Go through issues opened since then |
+| `demo.issues.parallel` | `3` | Past issues in the process at the same time |
+| `demo.issues.live` | `true` | Keep following the project for new issues and decisions until stopped |
+| `demo.issues.look-every` | `3m` | How often to look, at least a minute; GitHub allows 60 anonymous requests an hour |
 
 The demo also honours `CAMUNDA_REST_ADDRESS`, `CAMUNDA_GRPC_ADDRESS` and `CAMUNDA_AUTH_METHOD`.
