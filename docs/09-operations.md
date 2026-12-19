@@ -15,7 +15,7 @@ The metrics endpoints need the `VIEWER` role. Give Prometheus a read-only accoun
 To keep the metrics off the port your users and ingress reach, move all Actuator endpoints to a separate management port with Spring Boot's standard setting. The login still applies there.
 
 ```bash
-java -jar understudy-app-0.4.0-SNAPSHOT.jar --management.server.port=8091
+java -jar understudy-app-0.3.1.jar --management.server.port=8091
 ```
 
 Or as an environment variable: `MANAGEMENT_SERVER_PORT=8091`. Health probes then move to that port too.

@@ -4,8 +4,8 @@ description: >-
   Understudy for Camunda 8: learns user task decisions in shadow mode and graduates them to DMN
   only when live evidence says it is safe. Runs next to a Camunda 8.10 Orchestration Cluster.
 type: application
-version: 0.3.0
-appVersion: "0.3.0"
+version: 0.3.1
+appVersion: "0.3.1"
 kubeVersion: ">=1.25.0-0"
 home: https://github.com/skeleteonviper/understudy
 sources:
