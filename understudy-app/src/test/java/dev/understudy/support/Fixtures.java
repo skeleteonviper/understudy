@@ -46,7 +46,7 @@ public final class Fixtures {
             List.of(), Map.of(), Map.of(), Map.of("claimType", "OTHER"), null)),
         new Learning(3, 2, 10, 0.2, Duration.ofSeconds(30)),
         GRADUATION,
-        new Reader("", "", "", Duration.ofSeconds(5), 20_000, 4),
+        new Reader("", "", "", "", Duration.ofSeconds(5), 20_000, 4),
         NO_GIT);
   }
 
@@ -63,7 +63,7 @@ public final class Fixtures {
             null)),
         plain.learning(),
         plain.graduation(),
-        new Reader(modelUrl, "test-model", "test-key", Duration.ofSeconds(5), 20_000, 4),
+        new Reader(modelUrl, "test-model", "test-key", "none", Duration.ofSeconds(5), 20_000, 4),
         NO_GIT);
   }
 

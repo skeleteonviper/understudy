@@ -38,7 +38,8 @@ public record DemoProperties(
    * A language model with an OpenAI-compatible API for the AI analyst of the loans story; without a URL a scripted
    * stand-in plays it.
    */
-  public record Ai(@DefaultValue("") String url, @DefaultValue("") String model, @DefaultValue("") String apiKey) {
+  public record Ai(@DefaultValue("") String url, @DefaultValue("") String model, @DefaultValue("") String apiKey,
+      @DefaultValue("") String reasoningEffort) {
 
     /** Never prints the key. */
     @Override
