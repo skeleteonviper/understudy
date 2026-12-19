@@ -13,7 +13,6 @@ import dev.understudy.learning.DecisionTree;
 import dev.understudy.learning.DecisionTree.Condition;
 import dev.understudy.learning.DecisionTree.Node;
 import dev.understudy.learning.FeatureType;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -37,8 +36,7 @@ public final class Fixtures {
         new Workers("understudy-capture", "understudy-route"),
         List.of(new TaskPolicy(TASK.processId(), TASK.elementId(), List.of("claimAmount", "claimType"), OUTCOME)),
         new Learning(3, 2, 10, 0.2, Duration.ofSeconds(30)),
-        GRADUATION,
-        Path.of("target", "understudy-output"));
+        GRADUATION);
   }
 
   /** Claims under 1000 are approved with confidence 0.95, larger ones reviewed with confidence 0.6. */

@@ -54,9 +54,6 @@ understudy:
     demotion-threshold: 0.9       # a graduated task is demoted when sampled agreement falls below this
     drift-window: 30              # recent audited decisions the demotion check looks at
 
-  # Where generated BPMN, DMN and reports are written.
-  output-dir: ./understudy-output
-
   # Tasks Understudy learns from. Only the listed variables are ever read or stored.
   tasks:
     - process-id: claim-triage

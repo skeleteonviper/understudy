@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionTemplate;
 
 class PredictionRepositoryTest {
 
@@ -24,7 +25,8 @@ class PredictionRepositoryTest {
   private final PredictionRepository predictions = new PredictionRepository(database.jdbc(), database.json());
   private final ObservationRepository observations = new ObservationRepository(database.jdbc(), database.json());
   private final long challengerId = new ChallengerRepository(database.jdbc(), database.json())
-      .insert(TASK, 1, Fixtures.tree(), new Backtest(40, 10, 1, 1, 1))
+      .insert(TASK, 1, Fixtures.tree(), new Backtest(40, 10, 1, 1, 1), "trained")
+      .orElseThrow()
       .id();
 
   @AfterEach
@@ -36,6 +38,27 @@ class PredictionRepositoryTest {
   void aRedeliveredPredictionIsStoredOnce() {
     assertThat(predictions.save(1, challengerId, Optional.of(new Verdict(APPROVE, 0.95, "R1")))).isTrue();
     assertThat(predictions.save(1, challengerId, Optional.of(new Verdict(APPROVE, 0.95, "R1")))).isFalse();
+  }
+
+  /**
+   * A listener job redelivered to another replica is recorded in a capture transaction of its own.
+   * Its duplicate writes must not fail: on PostgreSQL a failed statement aborts the transaction, and
+   * every later statement of the capture would fail with it.
+   */
+  @Test
+  void aRedeliveredCreationLeavesTheCaptureTransactionUsable() {
+    TaskEvent created = new TaskEvent(Lifecycle.CREATING, TASK, 1, 7L, null, Map.of("claimAmount", 300), Instant.now());
+    observations.open(created, created.variables());
+    predictions.save(1, challengerId, Optional.of(new Verdict(APPROVE, 0.95, "R1")));
+
+    long scored = new TransactionTemplate(database.transactions()).execute(status -> {
+      assertThat(observations.open(created, created.variables())).isFalse();
+      assertThat(predictions.save(1, challengerId, Optional.of(new Verdict(APPROVE, 0.95, "R1")))).isFalse();
+      return (long) predictions.score(1, APPROVE);
+    });
+
+    assertThat(scored).isEqualTo(1);
+    assertThat(predictions.stats(challengerId, 0.9)).isEqualTo(new AgreementStats(1, 0, 1, 1, 1));
   }
 
   @Test

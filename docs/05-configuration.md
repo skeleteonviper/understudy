@@ -86,14 +86,6 @@ How these are used is explained in [graduation and safety](07-graduation-and-saf
 | `capture-job-type` | `understudy-capture` | Job type of the cluster's global user task listener. Must match the listener's `type`. |
 | `route-job-type` | `understudy-route` | Job type written into the route step of generated BPMN. Changing it does not update processes already graduated. |
 
-## Output (`understudy.output-dir`)
-
-| Property | Default | Meaning |
-|---|---|---|
-| `output-dir` | `./understudy-output` | Where graduation proposals are written, one folder per task and challenger version. Relative to the working directory. |
-
-The Docker Compose service sets it to `/app/data/output` (`UNDERSTUDY_OUTPUTDIR`), inside the persistent volume.
-
 ## Service settings
 
 | Property | Environment variable | Default | Meaning |
@@ -238,7 +230,7 @@ UNDERSTUDY_DB_PASSWORD=... \
   java -jar understudy-app/target/understudy-app-0.1.0-SNAPSHOT.jar
 ```
 
-Use PostgreSQL whenever you run more than one replica. See [scaling](04-architecture.md#scaling-and-production).
+Use PostgreSQL whenever you run more than one replica: all replicas share the one database, which holds all of Understudy's state, graduation proposals included. Understudy writes no files of its own. See [scaling](04-architecture.md#scaling-and-production).
 
 ## Docker Compose variables
 

@@ -1,7 +1,6 @@
 package dev.understudy.graduation;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 
 import dev.understudy.challenger.Challenger;
 import dev.understudy.challenger.ChallengerService;
@@ -19,72 +18,65 @@ import io.camunda.client.api.response.DeploymentEvent;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Instant;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.locks.Lock;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * Turns a challenger that has proven itself into deployable Camunda 8 artifacts, and deploys them.
  *
- * <p>Graduating is deliberately a two-step act. {@link #propose} writes the rewritten parent
- * process, the generated child process, the DMN decision and the evidence report to disk and marks
- * the challenger graduated; a person reviews them; {@link #deploy} then ships the three models in a
- * single deployment. Until the new process version is deployed nothing changes in production, and
- * after it is, the kill switch (demotion) still sends every case back to people instantly.
+ * <p>Graduating is deliberately a two-step act. {@link #propose} generates the rewritten parent
+ * process, the generated child process, the DMN decision and the evidence report, stores them and
+ * marks the challenger graduated; a person reviews them; {@link #deploy} then ships the three models
+ * in a single deployment. Until the new process version is deployed nothing changes in production,
+ * and after it is, the kill switch (demotion) still sends every case back to people instantly.
  *
- * <p>A proposal is written to a staging folder and moved into place in one rename, and the challenger
- * is marked graduated only after that, so the folder of a version is never half-written and a
- * graduated challenger always has its files. If the status change loses a race, the previous files
- * are put back.
+ * <p>The files are stored in the database in the same transaction as the status change, so a
+ * graduated challenger always has its files, a failed graduation leaves none, and every replica
+ * serves and deploys the same files.
  */
 @Service
 public class GraduationService {
 
   private static final Logger log = LoggerFactory.getLogger(GraduationService.class);
 
-  private static final String STAGING_PREFIX = ".staging-";
-  private static final String REPLACED_PREFIX = ".replaced-";
-
   private final ChallengerService challengers;
+  private final GraduationFileRepository proposals;
   private final ProcessDefinitionSource definitions;
   private final BpmnGraduator graduator;
   private final DmnExporter dmnExporter;
   private final GraduationReport report;
   private final CamundaClient client;
+  private final TransactionOperations transactions;
   private final UnderstudyProperties properties;
-
-  /** Serialises graduations of the same task on this node; other nodes are fenced by the status change. */
-  private final Map<TaskRef, Lock> locks = new ConcurrentHashMap<>();
 
   public GraduationService(
       ChallengerService challengers,
+      GraduationFileRepository proposals,
       ProcessDefinitionSource definitions,
       BpmnGraduator graduator,
       DmnExporter dmnExporter,
       GraduationReport report,
       CamundaClient client,
+      TransactionOperations transactions,
       UnderstudyProperties properties) {
     this.challengers = challengers;
+    this.proposals = proposals;
     this.definitions = definitions;
     this.graduator = graduator;
     this.dmnExporter = dmnExporter;
     this.report = report;
     this.client = client;
+    this.transactions = transactions;
     this.properties = properties;
   }
 
@@ -103,12 +95,13 @@ public class GraduationService {
   public record DeployedResource(String type, String id, int version, long key) {}
 
   /**
-   * Generates the graduation files from the latest deployed version of the task's process and marks
-   * the challenger graduated.
+   * Generates the graduation files from the latest deployed version of the task's process, stores
+   * them and marks the challenger graduated.
    *
    * @throws NotFoundException when the task has no policy or no challenger, or its process is not deployed
-   * @throws ConflictException listing the blockers when the challenger has not earned graduation; this
-   *     is checked before the cluster is called or anything is written
+   * @throws ConflictException listing the blockers when the challenger has not earned graduation (this
+   *     is checked before the cluster is called or anything is stored), or when a concurrent request,
+   *     on any node, changed the challenger's status first
    */
   public GraduationProposal propose(TaskRef task) {
     TaskPolicy policy = properties.policy(task)
@@ -119,37 +112,25 @@ public class GraduationService {
       throw new ConflictException(
           "Challenger v%d of %s is not ready to graduate".formatted(challenger.version(), task), readiness.blockers());
     }
-    Lock lock = locks.computeIfAbsent(task, ignored -> new ReentrantLock());
-    lock.lock();
-    try {
-      return challenger.status() == ChallengerStatus.DEMOTED
-          ? regraduate(challenger, policy)
-          : graduate(challenger, policy);
-    } finally {
-      lock.unlock();
-    }
+    return challenger.status() == ChallengerStatus.DEMOTED && proposals.exists(task, challenger.version())
+        ? regraduate(challenger)
+        : graduate(challenger, policy);
   }
 
   /**
    * The current challenger's proposal as a zip archive.
    *
    * @throws NotFoundException when the task has no challenger or no proposal was generated for it
-   * @throws ConflictException when files of the proposal are missing
    */
   public Download archive(TaskRef task) {
     GraduationProposal proposal = GraduationProposal.of(current(task));
-    Path directory = proposal.directoryIn(properties.outputDir());
-    if (!Files.isDirectory(directory)) {
-      throw new NotFoundException("No graduation has been proposed for challenger v%d of %s"
-          .formatted(proposal.challengerVersion(), task));
-    }
-    requireFiles(proposal, proposal.files());
+    Map<String, String> files = storedFiles(proposal);
     String folder = task.slug() + "-v" + proposal.challengerVersion();
     ByteArrayOutputStream bytes = new ByteArrayOutputStream();
     try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
-      for (String file : proposal.files()) {
-        zip.putNextEntry(new ZipEntry(folder + "/" + file));
-        Files.copy(directory.resolve(file), zip);
+      for (Map.Entry<String, String> file : files.entrySet()) {
+        zip.putNextEntry(new ZipEntry(folder + "/" + file.getKey()));
+        zip.write(file.getValue().getBytes(UTF_8));
         zip.closeEntry();
       }
     } catch (IOException e) {
@@ -163,7 +144,7 @@ public class GraduationService {
    * deployment. They must travel together: the child process binds the decision with binding type
    * {@code deployment}, which resolves only within the deployment the process came with.
    *
-   * @throws NotFoundException when the task has no challenger
+   * @throws NotFoundException when the task has no challenger or no proposal is stored for it
    * @throws ConflictException when the challenger is not graduated or files of its proposal are missing
    */
   public Deployment deploy(TaskRef task) {
@@ -173,11 +154,19 @@ public class GraduationService {
           .formatted(challenger.version(), task, challenger.status()));
     }
     GraduationProposal proposal = GraduationProposal.of(challenger);
-    Path directory = requireFiles(proposal, proposal.deploymentResources());
+    Map<String, String> files = storedFiles(proposal);
+    List<String> missing = proposal.deploymentResources().stream()
+        .filter(name -> !files.containsKey(name))
+        .map(name -> "missing file " + name)
+        .toList();
+    if (!missing.isEmpty()) {
+      throw new ConflictException("The graduation proposal of challenger v%d of %s is incomplete"
+          .formatted(proposal.challengerVersion(), task), missing);
+    }
     DeploymentEvent event = client.newDeployResourceCommand()
-        .addResourceBytes(read(directory.resolve(proposal.decisionFile())), proposal.decisionFile())
-        .addResourceBytes(read(directory.resolve(proposal.childProcessFile())), proposal.childProcessFile())
-        .addResourceBytes(read(directory.resolve(proposal.processFile())), proposal.processFile())
+        .addResourceBytes(bytes(files, proposal.decisionFile()), proposal.decisionFile())
+        .addResourceBytes(bytes(files, proposal.childProcessFile()), proposal.childProcessFile())
+        .addResourceBytes(bytes(files, proposal.processFile()), proposal.processFile())
         .send()
         .join();
     List<DeployedResource> resources = Stream.concat(
@@ -199,9 +188,22 @@ public class GraduationService {
    * @throws NotFoundException when the task has no challenger
    */
   public Download decision(TaskRef task) {
-    Challenger challenger = current(task);
-    String xml = decisionXml(challenger, DecisionRules.from(challenger.tree()));
+    return decision(current(task));
+  }
+
+  /**
+   * A challenger as a DMN decision table: the file of its graduation proposal when it has one, so
+   * this is exactly what was reviewed and deployed, else exported from its tree.
+   */
+  public Download decision(Challenger challenger) {
+    String xml = proposals.file(challenger.task(), challenger.version(), GraduationProposal.of(challenger).decisionFile())
+        .orElseGet(() -> decisionXml(challenger, DecisionRules.from(challenger.tree())));
     return new Download(challenger.decisionId() + "-v" + challenger.version() + ".dmn", xml.getBytes(UTF_8));
+  }
+
+  /** The evidence report of a challenger's graduation proposal; empty when it was never graduated. */
+  public Optional<String> report(Challenger challenger) {
+    return proposals.file(challenger.task(), challenger.version(), GraduationProposal.REPORT_FILE);
   }
 
   private GraduationProposal graduate(Challenger challenger, TaskPolicy policy) {
@@ -219,16 +221,13 @@ public class GraduationService {
     files.put(proposal.reportFile(), report.render(
         challenger, rules, challengers.liveStats(challenger), properties.graduation(), policy.outcome(), Instant.now()));
 
-    Path directory = proposal.directoryIn(properties.outputDir());
-    Optional<Path> replaced = publish(directory, files);
-    try {
+    // The status change goes first: it locks the challenger's row, so of two concurrent graduations on
+    // any nodes the second fails there and stores nothing.
+    transactions.executeWithoutResult(status -> {
       challengers.markGraduated(challenger);
-    } catch (RuntimeException statusChangeFailed) {
-      restore(directory, replaced);
-      throw statusChangeFailed;
-    }
-    replaced.ifPresent(GraduationService::deleteRecursively);
-    log.info("Graduated challenger v{} of {}; review and deploy the files in {}", challenger.version(), task, directory);
+      proposals.save(task, challenger.version(), files);
+    });
+    log.info("Graduated challenger v{} of {}; review its proposal and deploy it", challenger.version(), task);
     return proposal;
   }
 
@@ -237,15 +236,11 @@ public class GraduationService {
    * still routes by its version, so lifting the demotion is enough. The deployed parent now holds a
    * call activity instead of the user task, so it could not be rewritten a second time anyway.
    */
-  private GraduationProposal regraduate(Challenger challenger, TaskPolicy policy) {
-    GraduationProposal proposal = GraduationProposal.of(challenger);
-    if (!Files.isDirectory(proposal.directoryIn(properties.outputDir()))) {
-      return graduate(challenger, policy);
-    }
+  private GraduationProposal regraduate(Challenger challenger) {
     challengers.markGraduated(challenger);
     log.info("Graduated challenger v{} of {} again; its deployed processes route to it from the next case",
         challenger.version(), challenger.task());
-    return proposal;
+    return GraduationProposal.of(challenger);
   }
 
   /** A tree the DMN cannot express exactly (see {@link DmnExporter#export}) is a conflict, not a bad request. */
@@ -265,81 +260,16 @@ public class GraduationService {
         .orElseThrow(() -> new NotFoundException("No challenger has been trained for " + task));
   }
 
-  /** The proposal's folder, once every named file is known to be in it. */
-  private Path requireFiles(GraduationProposal proposal, List<String> names) {
-    Path directory = proposal.directoryIn(properties.outputDir());
-    List<String> missing = names.stream()
-        .filter(name -> !Files.isRegularFile(directory.resolve(name)))
-        .map(name -> "missing file " + proposal.directory() + "/" + name)
-        .toList();
-    if (!missing.isEmpty()) {
-      throw new ConflictException("The graduation proposal of challenger v%d of %s is incomplete; demote and graduate again"
-          .formatted(proposal.challengerVersion(), proposal.task()), missing);
+  private Map<String, String> storedFiles(GraduationProposal proposal) {
+    Map<String, String> files = proposals.load(proposal.task(), proposal.challengerVersion());
+    if (files.isEmpty()) {
+      throw new NotFoundException("No graduation has been proposed for challenger v%d of %s"
+          .formatted(proposal.challengerVersion(), proposal.task()));
     }
-    return directory;
+    return files;
   }
 
-  /**
-   * Writes the files to a staging folder next to the target and renames it into place. Returns the
-   * folder it replaced, kept aside until the caller knows whether to restore or delete it.
-   */
-  private static Optional<Path> publish(Path directory, Map<String, String> files) {
-    try {
-      Path parent = Files.createDirectories(directory.getParent());
-      Path staging = Files.createTempDirectory(parent, STAGING_PREFIX);
-      try {
-        for (Map.Entry<String, String> file : files.entrySet()) {
-          Files.writeString(staging.resolve(file.getKey()), file.getValue(), UTF_8);
-        }
-        Optional<Path> replaced = Files.exists(directory)
-            ? Optional.of(Files.move(directory, parent.resolve(REPLACED_PREFIX + UUID.randomUUID()), ATOMIC_MOVE))
-            : Optional.empty();
-        try {
-          Files.move(staging, directory, ATOMIC_MOVE);
-        } catch (IOException e) {
-          if (replaced.isPresent()) {
-            Files.move(replaced.get(), directory, ATOMIC_MOVE);
-          }
-          throw e;
-        }
-        return replaced;
-      } finally {
-        deleteRecursively(staging);
-      }
-    } catch (IOException e) {
-      throw new UncheckedIOException("Could not write the graduation proposal to " + directory, e);
-    }
-  }
-
-  private static void restore(Path directory, Optional<Path> replaced) {
-    deleteRecursively(directory);
-    try {
-      if (replaced.isPresent()) {
-        Files.move(replaced.get(), directory, ATOMIC_MOVE);
-      }
-    } catch (IOException e) {
-      log.error("Could not restore the previous graduation proposal {} to {}", replaced.get(), directory, e);
-    }
-  }
-
-  private static void deleteRecursively(Path path) {
-    if (!Files.exists(path)) {
-      return;
-    }
-    try (Stream<Path> tree = Files.walk(path)) {
-      for (Path entry : tree.sorted(Comparator.reverseOrder()).toList()) {
-        Files.delete(entry);
-      }
-    } catch (IOException e) {
-      log.warn("Could not delete {}", path, e);
-    }
-  }
-
-  private static byte[] read(Path file) {
-    try {
-      return Files.readAllBytes(file);
-    } catch (IOException e) {
-      throw new UncheckedIOException("Could not read " + file, e);
-    }
+  private static byte[] bytes(Map<String, String> files, String name) {
+    return files.get(name).getBytes(UTF_8);
   }
 }

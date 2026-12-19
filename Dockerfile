@@ -29,7 +29,7 @@ WORKDIR /app
 COPY --from=build /build/extracted/lib/ lib/
 COPY --from=build /build/extracted/app.jar app.jar
 USER understudy
-# The H2 database (./data) and generated BPMN/DMN live here; mount a volume to keep them.
+# The local H2 database (./data) lives here; mount a volume to keep it.
 VOLUME /app/data
 EXPOSE 8090
 # Size the heap from the container's memory limit instead of the host's.

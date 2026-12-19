@@ -6,7 +6,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import tools.jackson.core.type.TypeReference;
@@ -44,24 +43,21 @@ public class PredictionRepository {
 
   /**
    * Records a challenger's prediction for a newly created task; an empty verdict is stored as an
-   * abstention. Returns false when this prediction was already recorded.
+   * abstention. Returns false when this prediction was already recorded; the duplicate insert does
+   * nothing rather than fail, so it never aborts the capture transaction it runs in.
    */
   public boolean save(long userTaskKey, long challengerId, Optional<Verdict> verdict) {
-    try {
-      jdbc.sql("""
-              INSERT INTO prediction (user_task_key, challenger_id, predicted, confidence, rule_id, created_at)
-              VALUES (:key, :challenger, :predicted, :confidence, :rule, :at)""")
-          .param("key", userTaskKey)
-          .param("challenger", challengerId)
-          .param("predicted", verdict.map(Verdict::label).orElse(null))
-          .param("confidence", verdict.map(Verdict::confidence).orElse(0.0))
-          .param("rule", verdict.map(Verdict::ruleId).orElse(null))
-          .param("at", Timestamp.from(Instant.now()))
-          .update();
-      return true;
-    } catch (DuplicateKeyException redelivered) {
-      return false;
-    }
+    return jdbc.sql("""
+            INSERT INTO prediction (user_task_key, challenger_id, predicted, confidence, rule_id, created_at)
+            VALUES (:key, :challenger, :predicted, :confidence, :rule, :at)
+            ON CONFLICT DO NOTHING""")
+        .param("key", userTaskKey)
+        .param("challenger", challengerId)
+        .param("predicted", verdict.map(Verdict::label).orElse(null))
+        .param("confidence", verdict.map(Verdict::confidence).orElse(0.0))
+        .param("rule", verdict.map(Verdict::ruleId).orElse(null))
+        .param("at", Timestamp.from(Instant.now()))
+        .update() == 1;
   }
 
   /**

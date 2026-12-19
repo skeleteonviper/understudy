@@ -12,7 +12,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -20,12 +19,16 @@ import org.springframework.stereotype.Repository;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Stores challenger versions. The learned tree and its backtest never change after training, so
- * they are deserialised once per challenger and cached: the route worker reads the current
- * challenger on every graduated process instance and must not re-parse a model each time.
+ * Stores challenger versions and the history of their status. The learned tree and its backtest
+ * never change after training, so they are deserialised once per challenger and cached: the route
+ * worker reads the current challenger on every graduated process instance and must not re-parse a
+ * model each time. The cache holds only immutable data, so replicas never disagree because of it.
  */
 @Repository
 public class ChallengerRepository {
+
+  private static final String COLUMNS =
+      "id, task_ref, version, status, status_reason, model, backtest, created_at, status_changed_at";
 
   private final JdbcClient jdbc;
   private final JsonMapper json;
@@ -38,11 +41,18 @@ public class ChallengerRepository {
 
   /** The task's latest challenger that has not been replaced, if it was ever trained. */
   public Optional<Challenger> current(TaskRef task) {
-    return jdbc.sql("""
-            SELECT id, task_ref, version, status, status_reason, model, backtest, created_at, status_changed_at
-            FROM challenger WHERE task_ref = :task AND status <> 'RETIRED'
-            ORDER BY version DESC LIMIT 1""")
+    return jdbc.sql("SELECT " + COLUMNS + " FROM challenger WHERE task_ref = :task AND status <> 'RETIRED'"
+            + " ORDER BY version DESC LIMIT 1")
         .param("task", task.toString())
+        .query(this::map)
+        .optional();
+  }
+
+  /** One version of the task's challengers, retired or not. */
+  public Optional<Challenger> version(TaskRef task, int version) {
+    return jdbc.sql("SELECT " + COLUMNS + " FROM challenger WHERE task_ref = :task AND version = :version")
+        .param("task", task.toString())
+        .param("version", version)
         .query(this::map)
         .optional();
   }
@@ -56,36 +66,46 @@ public class ChallengerRepository {
   }
 
   /**
-   * Saves a newly trained challenger in {@link ChallengerStatus#SHADOW}.
+   * Saves a newly trained challenger in {@link ChallengerStatus#SHADOW} and records that as its first
+   * status change. Call it in the caller's transaction.
    *
-   * @throws ConflictException when a concurrent training of the same task already claimed this version
+   * <p>The unique task and version decide between concurrent trainings, on this node or another: the
+   * insert that comes second does nothing, and its caller gets an empty result rather than an error
+   * that would abort the whole transaction on PostgreSQL.
+   *
+   * @param reason why it was trained, stored as its status reason
+   * @return the challenger, or empty when a concurrent training already claimed this version
    */
-  public Challenger insert(TaskRef task, int version, DecisionTree tree, Backtest backtest) {
+  public Optional<Challenger> insert(TaskRef task, int version, DecisionTree tree, Backtest backtest, String reason) {
     Instant now = now();
     KeyHolder key = new GeneratedKeyHolder();
-    try {
-      jdbc.sql("""
-              INSERT INTO challenger (task_ref, version, status, model, backtest, created_at, status_changed_at)
-              VALUES (:task, :version, :status, :model, :backtest, :at, :at)""")
-          .param("task", task.toString())
-          .param("version", version)
-          .param("status", ChallengerStatus.SHADOW.name())
-          .param("model", json.writeValueAsString(tree))
-          .param("backtest", json.writeValueAsString(backtest))
-          .param("at", Timestamp.from(now))
-          .update(key, "id");
-    } catch (DuplicateKeyException concurrent) {
-      throw new ConflictException("Challenger v%d of %s was just trained by another request".formatted(version, task));
+    int inserted = jdbc.sql("""
+            INSERT INTO challenger (task_ref, version, status, status_reason, model, backtest, created_at, status_changed_at)
+            VALUES (:task, :version, :status, :reason, :model, :backtest, :at, :at)
+            ON CONFLICT DO NOTHING""")
+        .param("task", task.toString())
+        .param("version", version)
+        .param("status", ChallengerStatus.SHADOW.name())
+        .param("reason", reason)
+        .param("model", json.writeValueAsString(tree))
+        .param("backtest", json.writeValueAsString(backtest))
+        .param("at", Timestamp.from(now))
+        .update(key, "id");
+    if (inserted == 0) {
+      return Optional.empty();
     }
     long id = key.getKeyAs(Number.class).longValue();
     models.put(id, new Model(tree, backtest));
-    return new Challenger(id, task, version, ChallengerStatus.SHADOW, null, tree, backtest, now, now);
+    recordStatusChange(id, null, ChallengerStatus.SHADOW, reason, now);
+    return Optional.of(new Challenger(id, task, version, ChallengerStatus.SHADOW, reason, tree, backtest, now, now));
   }
 
   /**
    * Moves a challenger to a new status, but only from the status the caller saw, so two concurrent
-   * transitions (say, a manual graduation and an automatic demotion) cannot silently overwrite
-   * each other.
+   * transitions (say, a manual graduation and an automatic demotion, on any two nodes) cannot
+   * silently overwrite each other: the second waits for the first's row lock and then matches no
+   * row. The change is appended to the status history; call it in the caller's transaction, so the
+   * status and its history always agree.
    *
    * @throws ConflictException when the challenger changed status in the meantime
    */
@@ -104,8 +124,21 @@ public class ChallengerRepository {
       throw new ConflictException("Challenger v%d of %s is no longer %s; reload and try again"
           .formatted(challenger.version(), challenger.task(), challenger.status()));
     }
+    recordStatusChange(challenger.id(), challenger.status(), status, reason, now);
     return new Challenger(challenger.id(), challenger.task(), challenger.version(), status, reason,
         challenger.tree(), challenger.backtest(), challenger.createdAt(), now);
+  }
+
+  private void recordStatusChange(long challengerId, ChallengerStatus from, ChallengerStatus to, String reason, Instant at) {
+    jdbc.sql("""
+            INSERT INTO challenger_status_change (challenger_id, from_status, status, reason, changed_at)
+            VALUES (:challenger, :from, :to, :reason, :at)""")
+        .param("challenger", challengerId)
+        .param("from", from == null ? null : from.name())
+        .param("to", to.name())
+        .param("reason", reason)
+        .param("at", Timestamp.from(at))
+        .update();
   }
 
   /** Microseconds: the precision PostgreSQL and H2 store, so a returned challenger equals its reloaded self. */
