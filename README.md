@@ -47,6 +47,7 @@ flowchart LR
 - **Minimal, reviewable BPMN diff.** Only the user task changes: it becomes a call activity with the same id. Flows, boundary events and layout stay as they were.
 - **People stay in the loop.** Audit sampling, automatic drift demotion, and a kill switch that takes effect on the next case.
 - **Dashboard and REST API.** Scorecards for every task, evidence, rules, disagreements and actions, protected by HTTP Basic auth.
+- **Prometheus metrics.** Captures, capture failures, shadow agreement, routes, graduations and demotions, with sample alert rules. See [operations](docs/09-operations.md).
 
 ## Quickstart (about 10 minutes)
 
@@ -106,6 +107,7 @@ understudy/
 │       │   ├── dmn/            Tree to decision rules to DMN 1.3
 │       │   ├── graduation/     BPMN rewrite, child process, report, deployment
 │       │   ├── routing/        Route worker for graduated processes
+│       │   ├── metrics/        Micrometer counters and gauges (Prometheus)
 │       │   ├── scorecard/      Read models for the API and dashboard
 │       │   ├── api/            REST API and error handling
 │       │   ├── config/         Properties, job workers, security
@@ -133,6 +135,7 @@ understudy/
 | [06 API](docs/06-api.md) | REST endpoints with curl examples and error format |
 | [07 Graduation and safety](docs/07-graduation-and-safety.md) | Readiness rules, evidence report, deployment, drift, kill switch, limitations |
 | [08 Roadmap](docs/08-roadmap.md) | Planned next steps |
+| [09 Operations](docs/09-operations.md) | Metrics, Prometheus scraping, alert rules |
 | [Contributing](CONTRIBUTING.md) | Build, tests, code standards, pull requests |
 
 ## License

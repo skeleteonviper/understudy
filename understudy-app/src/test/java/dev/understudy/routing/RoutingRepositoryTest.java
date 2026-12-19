@@ -22,9 +22,9 @@ class RoutingRepositoryTest {
   void countsEveryRouteIncludingThoseNeverTaken() {
     assertThat(routings.counts(TASK)).isEqualTo(Map.of(Route.AUTO, 0L, Route.HUMAN, 0L));
 
-    routings.insert(TASK, 1, 7L, new RouteDecision(Route.AUTO, "confident, rule R1", 0.95));
-    routings.insert(TASK, 1, 8L, new RouteDecision(Route.AUTO, "confident, rule R1", 0.95));
-    routings.insert(TASK, 1, 9L, new RouteDecision(Route.HUMAN, "no challenger result " + "x".repeat(300), null));
+    routings.insert(TASK, 1, 7L, new RouteDecision(RouteCause.CONFIDENT, "confident, rule R1", 0.95));
+    routings.insert(TASK, 1, 8L, new RouteDecision(RouteCause.CONFIDENT, "confident, rule R1", 0.95));
+    routings.insert(TASK, 1, 9L, new RouteDecision(RouteCause.NO_RESULT, "no challenger result " + "x".repeat(300), null));
 
     assertThat(routings.counts(TASK)).isEqualTo(Map.of(Route.AUTO, 2L, Route.HUMAN, 1L));
   }

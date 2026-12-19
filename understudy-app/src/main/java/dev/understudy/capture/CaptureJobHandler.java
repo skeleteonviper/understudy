@@ -3,6 +3,7 @@ package dev.understudy.capture;
 import dev.understudy.capture.TaskEvent.Lifecycle;
 import dev.understudy.domain.ProcessContract;
 import dev.understudy.domain.TaskRef;
+import dev.understudy.metrics.UnderstudyMetrics;
 import io.camunda.client.api.response.ActivatedJob;
 import io.camunda.client.api.response.UserTaskProperties;
 import io.camunda.client.api.search.enums.JobKind;
@@ -32,9 +33,11 @@ public class CaptureJobHandler implements JobHandler {
   private static final Logger log = LoggerFactory.getLogger(CaptureJobHandler.class);
 
   private final CaptureService capture;
+  private final UnderstudyMetrics metrics;
 
-  public CaptureJobHandler(CaptureService capture) {
+  public CaptureJobHandler(CaptureService capture, UnderstudyMetrics metrics) {
     this.capture = capture;
+    this.metrics = metrics;
   }
 
   /**
@@ -50,13 +53,19 @@ public class CaptureJobHandler implements JobHandler {
     }
     try {
       lifecycle(job.getListenerEventType()).ifPresentOrElse(
-          lifecycle -> capture.record(toEvent(lifecycle, job)),
+          lifecycle -> record(toEvent(lifecycle, job)),
           () -> log.debug("Ignoring {} event of user task {}", job.getListenerEventType(), userTaskKey(job)));
     } catch (RuntimeException e) {
+      metrics.captureFailed(job.getListenerEventType());
       log.error("Could not record the {} event of user task {} (job {}); the task continues unobserved",
           job.getListenerEventType(), userTaskKey(job), job.getKey(), e);
     }
     client.newCompleteCommand(job).send().join();
+  }
+
+  private void record(TaskEvent event) {
+    capture.record(event);
+    metrics.captured(event.task(), event.lifecycle());
   }
 
   private static Optional<Lifecycle> lifecycle(ListenerEventType type) {
