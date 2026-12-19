@@ -273,6 +273,10 @@ Understudy learns from `loan-application:review-recommendation` when underwriter
 
 A scripted stand-in plays the agent, so the demo needs no model and is repeatable. To let a real one play it, set `demo.ai.url` and `demo.ai.model` ([demo settings](05-configuration.md#demo-settings)).
 
+## More: real issues, a real AI agent
+
+The third story runs live issues of a public GitHub project through Camunda's AI Agent connector and compares with what the maintainers decided. It needs a model. See [the live issue desk](12-live-issue-desk.md).
+
 ## Clean up
 
 Stop Understudy with Ctrl+C. Then stop Camunda.

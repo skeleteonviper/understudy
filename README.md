@@ -93,6 +93,8 @@ Prerequisites: Java 21, Maven 3.9, Docker (Docker Desktop on Windows and macOS).
 
 The default credentials `understudy` / `understudy` (an operator) are for local trials only. Set `UNDERSTUDY_USER` and `UNDERSTUDY_PASSWORD` for anything else, add read-only viewers, or sign in through your identity provider: see [sign-in and roles](docs/05-configuration.md#sign-in-and-roles-understudysecurity).
 
+Want to see it on real data? The [live issue desk](docs/12-live-issue-desk.md) runs real GitHub issues through a real AI agent. In its first run the AI agreed with the maintainers 47% of the time, and Understudy refused to automate the task.
+
 ## Run in production
 
 - **Container image:** `ghcr.io/skeleteonviper/understudy` (linux/amd64 and linux/arm64), published for every release.
@@ -132,7 +134,7 @@ understudy/
 │           ├── db/migration/   Flyway schema
 │           ├── graduation/     Child process template
 │           └── static/         Dashboard (plain HTML, CSS, JS)
-├── understudy-demo/            Demo: a claims process, a loan process with an AI agent, and simulated teams (not part of the product)
+├── understudy-demo/            Demo: a claims process, a loan process with an AI agent, a live GitHub issue desk, and simulated teams (not part of the product)
 ├── charts/understudy/          Helm chart
 ├── docker/                     Local Camunda 8.10 via Docker Compose, with the global listener configured
 ├── Dockerfile                  Container image of the Understudy service
@@ -154,6 +156,7 @@ understudy/
 | [09 Operations](docs/09-operations.md) | Metrics, Prometheus scraping, alert rules |
 | [10 Camunda 8 SaaS](docs/10-camunda-saas.md) | API client, client settings, global listener and authorizations on SaaS |
 | [11 Performance](docs/11-performance.md) | Measured capture throughput and how to reproduce it |
+| [12 Live issue desk](docs/12-live-issue-desk.md) | Real GitHub issues, Camunda's AI Agent connector, and the result of a first run |
 | [Helm chart](charts/understudy/README.md) | Installing on Kubernetes next to the Camunda 8 Helm chart, all values |
 | [Marketplace listing](docs/marketplace-listing.md) | Camunda Marketplace listing text (submission pending) |
 | [Contributing](CONTRIBUTING.md) | Build, tests, code standards, pull requests |

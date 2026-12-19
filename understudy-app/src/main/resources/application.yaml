@@ -89,3 +89,9 @@ understudy:
       people-only: [REJECT]         # a person always takes adverse decisions
       limits:
         amount: {max: 35000}        # larger loans always go to a person
+    # Maintainers triage the live issues of a public GitHub project, next to an AI agent's recommendation.
+    - process-id: github-issue-desk
+      element-id: triage-issue
+      inputs: [aiRecommendation, aiConfidence, foundSimilar, showsError, hasSample]
+      outcome: triageDecision
+      people-only: [DECLINE]        # a person always turns an issue down
