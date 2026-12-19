@@ -139,7 +139,7 @@ camunda:
       token-url: https://identity.example.com/realms/camunda/protocol/openid-connect/token
 ```
 
-For Camunda 8 SaaS, the starter supports `camunda.client.mode: saas` with `camunda.client.auth.client-id`, `camunda.client.auth.client-secret`, `camunda.client.cloud.cluster-id` and `camunda.client.cloud.region`. Because Understudy's `application.yaml` sets the REST and gRPC addresses explicitly, also set `CAMUNDA_REST_ADDRESS` and `CAMUNDA_GRPC_ADDRESS` to your cluster's addresses. A tested SaaS guide is on the [roadmap](08-roadmap.md).
+For Camunda 8 SaaS, the starter supports `camunda.client.mode: saas` with `camunda.client.auth.client-id`, `camunda.client.auth.client-secret`, `camunda.client.cloud.cluster-id` and `camunda.client.cloud.region`. Because Understudy's `application.yaml` sets the REST and gRPC addresses and the auth method explicitly, also set `CAMUNDA_REST_ADDRESS`, `CAMUNDA_GRPC_ADDRESS` and `CAMUNDA_AUTH_METHOD=oidc`. The full setup, including the global listener and authorizations, is in [Camunda 8 SaaS](10-camunda-saas.md).
 
 See the [Camunda Spring Boot starter configuration](https://docs.camunda.io/docs/apis-tools/camunda-spring-boot-starter/configuration/) for all client settings.
 

@@ -92,6 +92,21 @@ Prerequisites: Java 21, Maven 3.9, Docker (Docker Desktop on Windows and macOS).
 
 The default credentials `understudy` / `understudy` are for local trials only. Set `UNDERSTUDY_USER` and `UNDERSTUDY_PASSWORD` for anything else.
 
+## Run in production
+
+- **Container image:** `ghcr.io/skeleteonviper/understudy` (linux/amd64 and linux/arm64), published for every release.
+- **Helm chart:** runs Understudy next to the Camunda 8 Helm chart, with PostgreSQL, two replicas and health probes. See the [chart README](charts/understudy/README.md).
+
+  ```bash
+  helm install understudy oci://ghcr.io/skeleteonviper/charts/understudy --version 0.2.0 \
+    --set database.url=jdbc:postgresql://postgres:5432/understudy \
+    --set secrets.existingSecret=understudy-credentials
+  ```
+
+- **Camunda 8 SaaS:** see [docs/10-camunda-saas.md](docs/10-camunda-saas.md).
+
+The image and chart are published by the release workflow from version 0.2.0 on.
+
 ## Project structure
 
 ```text
@@ -116,6 +131,7 @@ understudy/
 │           ├── graduation/     Child process template
 │           └── static/         Dashboard (plain HTML, CSS, JS)
 ├── understudy-demo/            Demo: claim-triage process and a simulated claims team (not part of the product)
+├── charts/understudy/          Helm chart
 ├── docker/                     Local Camunda 8.10 via Docker Compose, with the global listener configured
 ├── Dockerfile                  Container image of the Understudy service
 └── docs/                       Documentation
@@ -133,6 +149,10 @@ understudy/
 | [06 API](docs/06-api.md) | REST endpoints with curl examples and error format |
 | [07 Graduation and safety](docs/07-graduation-and-safety.md) | Readiness rules, evidence report, deployment, drift, kill switch, limitations |
 | [08 Roadmap](docs/08-roadmap.md) | Planned next steps |
+| [10 Camunda 8 SaaS](docs/10-camunda-saas.md) | API client, client settings, global listener and authorizations on SaaS |
+| [11 Performance](docs/11-performance.md) | Measured capture throughput and how to reproduce it |
+| [Helm chart](charts/understudy/README.md) | Installing on Kubernetes next to the Camunda 8 Helm chart, all values |
+| [Marketplace listing](docs/marketplace-listing.md) | Camunda Marketplace listing text (submission pending) |
 | [Contributing](CONTRIBUTING.md) | Build, tests, code standards, pull requests |
 
 ## License
