@@ -129,6 +129,15 @@ code {
   border-bottom: 1px solid var(--border);
 }
 
+.status {
+  text-align: right;
+}
+
+.account {
+  margin: 0 0 0.25rem;
+  font-size: 0.875rem;
+}
+
 .tagline,
 .refresh,
 .hint {
@@ -344,6 +353,10 @@ code {
   flex-wrap: wrap;
   gap: 0.5rem;
   margin: 1rem 0 0;
+}
+
+.actions + .hint {
+  margin-top: 0.5rem;
 }
 
 .button {
