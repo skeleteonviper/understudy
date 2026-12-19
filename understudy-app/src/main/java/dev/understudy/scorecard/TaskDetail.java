@@ -1,6 +1,7 @@
 package dev.understudy.scorecard;
 
 import dev.understudy.challenger.Disagreement;
+import dev.understudy.challenger.RuleEvidence;
 import dev.understudy.config.UnderstudyProperties;
 import dev.understudy.config.UnderstudyProperties.TaskPolicy;
 import dev.understudy.dmn.DecisionRules;
@@ -23,9 +24,11 @@ public record TaskDetail(
     int minTrainingDecisions,
     UnderstudyProperties.Graduation thresholds,
     DecisionRules rules,
+    List<RuleEvidence> ruleEvidence,
     List<Disagreement> disagreements) {
 
   public TaskDetail {
+    ruleEvidence = List.copyOf(ruleEvidence);
     disagreements = List.copyOf(disagreements);
   }
 }

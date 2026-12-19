@@ -103,7 +103,7 @@ class PredictionRepositoryTest {
     predictions.score(1, REVIEW);
     predictions.score(2, APPROVE);
 
-    assertThat(predictions.disagreements(challengerId, 10)).singleElement().satisfies(disagreement -> {
+    assertThat(predictions.disagreements(challengerId, 0.9, 10)).singleElement().satisfies(disagreement -> {
       assertThat(disagreement.userTaskKey()).isEqualTo(1);
       assertThat(disagreement.inputs()).isEqualTo(Map.of("claimAmount", 500));
       assertThat(disagreement.humanDecision()).isEqualTo(REVIEW);

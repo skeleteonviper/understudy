@@ -35,7 +35,7 @@ class GraduationReportTest {
       new Backtest(240, 60, 0.92, 0.7, 0.965), GENERATED_AT, GENERATED_AT);
   private final AgreementStats live = new AgreementStats(120, 4, 110, 80, 78);
   private final UnderstudyProperties.Graduation thresholds =
-      new UnderstudyProperties.Graduation(0.9, 0.95, 50, 0.05, 0.9, 30);
+      new UnderstudyProperties.Graduation(0.9, 0.95, 50, 0.05, 0.9, 30, 0.9, 20, false);
 
   private final String report = new GraduationReport()
       .render(challenger, DecisionRules.from(tree), live, thresholds, "decision", GENERATED_AT);

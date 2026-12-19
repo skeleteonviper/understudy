@@ -102,6 +102,11 @@ public class RoutingService {
     if (confidence == null || confidence < minConfidence) {
       return new RouteDecision(RouteCause.LOW_CONFIDENCE, "confidence below %s".formatted(minConfidence), confidence);
     }
+    if (challengers.ruleEvidence(challenger).stream()
+        .noneMatch(rule -> rule.automated() && rule.ruleId().equals(result.get(OUTPUT_RULE)))) {
+      return new RouteDecision(RouteCause.RULE_NOT_ALLOWED,
+          "rule %s may not decide on its own".formatted(result.get(OUTPUT_RULE)), confidence);
+    }
     if (random.nextDouble() < properties.graduation().humanSampleRate()) {
       return new RouteDecision(RouteCause.AUDIT_SAMPLE, "audit sample", confidence);
     }

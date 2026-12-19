@@ -17,20 +17,29 @@ import java.util.Optional;
  * @param features the inputs the tree actually uses, in policy order, with their types
  * @param root the first decision point
  * @param trainedOn number of past decisions it was learned from
+ * @param familiar the values of each numeric input it may judge: the range seen in past decisions, narrowed by the
+ *     policy's limits. Trees stored before ranges existed have none
  */
-public record DecisionTree(Map<String, FeatureType> features, Node root, int trainedOn) {
+public record DecisionTree(Map<String, FeatureType> features, Node root, int trainedOn, Map<String, Range> familiar) {
 
   public DecisionTree {
     features = Collections.unmodifiableMap(new LinkedHashMap<>(features));
+    familiar = familiar == null ? Map.of() : Map.copyOf(familiar);
+  }
+
+  /** A tree without range limits. */
+  public DecisionTree(Map<String, FeatureType> features, Node root, int trainedOn) {
+    this(features, root, trainedOn, Map.of());
   }
 
   /**
    * Predicts what a person would decide. Abstains (empty) when any input the tree relies on is
-   * missing or has an unexpected type: in that case a person must decide.
+   * missing, has an unexpected type or lies outside the familiar range: in that case a person must decide.
    */
   public Optional<Verdict> predict(Map<String, ?> inputs) {
     boolean complete = features.entrySet().stream()
-        .allMatch(feature -> feature.getValue().accepts(inputs.get(feature.getKey())));
+        .allMatch(feature -> feature.getValue().accepts(inputs.get(feature.getKey()))
+            && isFamiliar(feature.getKey(), inputs.get(feature.getKey())));
     if (!complete) {
       return Optional.empty();
     }
@@ -40,6 +49,11 @@ public record DecisionTree(Map<String, FeatureType> features, Node root, int tra
     }
     Node.Leaf leaf = (Node.Leaf) node;
     return Optional.of(new Verdict(leaf.label(), leaf.confidence(), leaf.ruleId()));
+  }
+
+  private boolean isFamiliar(String feature, Object value) {
+    Range range = familiar.get(feature);
+    return range == null || value instanceof Number number && range.contains(number.doubleValue());
   }
 
   /** The leaves in rule order (R1, R2, ...). */

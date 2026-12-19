@@ -89,6 +89,7 @@ public class ScorecardService {
         properties.learning().minTrainingDecisions(),
         properties.graduation(),
         challenger.map(current -> DecisionRules.from(current.tree())).orElse(null),
+        challenger.map(challengers::ruleEvidence).orElse(List.of()),
         challenger.map(current -> challengers.disagreements(current, DISAGREEMENT_LIMIT)).orElse(List.of()));
   }
 

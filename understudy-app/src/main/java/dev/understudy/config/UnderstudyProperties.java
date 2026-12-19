@@ -1,6 +1,7 @@
 package dev.understudy.config;
 
 import dev.understudy.domain.TaskRef;
+import dev.understudy.learning.Range;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
@@ -11,6 +12,7 @@ import jakarta.validation.constraints.NotNull;
 import java.time.Duration;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -43,12 +45,20 @@ public record UnderstudyProperties(
    *
    * @param inputs what the person saw when deciding (the features)
    * @param outcome the variable the person's decision is written to (the label)
+   * @param peopleOnly decisions only a person may take, e.g. a rejection; never automated, however certain
+   * @param limits bounds for numeric inputs; a case outside them always goes to a person
    */
   public record TaskPolicy(
       @NotBlank String processId,
       @NotBlank String elementId,
       @NotEmpty List<@NotBlank String> inputs,
-      @NotBlank String outcome) {
+      @NotBlank String outcome,
+      @DefaultValue List<@NotBlank String> peopleOnly,
+      Map<@NotBlank String, @NotNull Range> limits) {
+
+    public TaskPolicy {
+      limits = limits == null ? Map.of() : Map.copyOf(limits);
+    }
 
     public TaskRef ref() {
       return new TaskRef(processId, elementId);
@@ -72,6 +82,10 @@ public record UnderstudyProperties(
   /**
    * @param minConfidence a prediction counts as "confident" (would be automated) at or above this
    * @param agreementThreshold confident shadow predictions must agree with people at least this often
+   * @param provenAgreement the agreement that must be proven: the lowest true agreement the number of checked
+   *     decisions still allows, with 95% certainty. This is what makes a small sample insufficient
+   * @param minRuleDecisions checked decisions each single rule needs before it may decide on its own
+   * @param fourEyes whether another person than the one who graduated a challenger must deploy it
    * @param minShadowDecisions confident shadow predictions needed before graduation is allowed
    * @param humanSampleRate share of confident cases still sent to people after graduation (audit)
    * @param demotionThreshold a graduated task is demoted when sampled agreement falls below this
@@ -83,7 +97,10 @@ public record UnderstudyProperties(
       @Min(10) @DefaultValue("50") int minShadowDecisions,
       @DecimalMin("0.0") @DecimalMax("1.0") @DefaultValue("0.05") double humanSampleRate,
       @DecimalMin("0.5") @DecimalMax("1.0") @DefaultValue("0.9") double demotionThreshold,
-      @Min(10) @DefaultValue("30") int driftWindow) {}
+      @Min(10) @DefaultValue("30") int driftWindow,
+      @DecimalMin("0.5") @DecimalMax(value = "1.0", inclusive = false) @DefaultValue("0.95") double provenAgreement,
+      @Min(1) @DefaultValue("20") int minRuleDecisions,
+      @DefaultValue("false") boolean fourEyes) {}
 
   public Optional<TaskPolicy> policy(TaskRef ref) {
     return tasks.stream().filter(policy -> policy.ref().equals(ref)).findFirst();

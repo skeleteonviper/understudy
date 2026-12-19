@@ -6,6 +6,7 @@ import dev.understudy.challenger.Challenger;
 import dev.understudy.challenger.ChallengerService;
 import dev.understudy.challenger.ChallengerStatus;
 import dev.understudy.challenger.Readiness;
+import dev.understudy.config.CurrentUser;
 import dev.understudy.config.UnderstudyProperties;
 import dev.understudy.config.UnderstudyProperties.TaskPolicy;
 import dev.understudy.dmn.DecisionRules;
@@ -152,6 +153,11 @@ public class GraduationService {
     if (challenger.status() != ChallengerStatus.GRADUATED) {
       throw new ConflictException("Challenger v%d of %s is %s; only a graduated challenger can be deployed"
           .formatted(challenger.version(), task, challenger.status()));
+    }
+    if (properties.graduation().fourEyes()
+        && challengers.statusChangedBy(challenger).filter(CurrentUser.name()::equals).isPresent()) {
+      throw new ConflictException("%s graduated challenger v%d of %s; another person must deploy it"
+          .formatted(CurrentUser.name(), challenger.version(), task));
     }
     GraduationProposal proposal = GraduationProposal.of(challenger);
     Map<String, String> files = storedFiles(proposal);

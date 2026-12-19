@@ -30,14 +30,15 @@ public final class Fixtures {
   public static final String REVIEW = "\"REVIEW\"";
 
   /** Graduation needs 10 confident shadow decisions at 95% agreement; drift is judged over 10. */
-  public static final Graduation GRADUATION = new Graduation(0.9, 0.95, 10, 0.05, 0.9, 10);
+  public static final Graduation GRADUATION = new Graduation(0.9, 0.95, 10, 0.05, 0.9, 10, 0.7, 1, false);
 
   private Fixtures() {}
 
   public static UnderstudyProperties properties() {
     return new UnderstudyProperties(
         new Workers("understudy-capture", "understudy-route"),
-        List.of(new TaskPolicy(TASK.processId(), TASK.elementId(), List.of("claimAmount", "claimType"), OUTCOME)),
+        List.of(new TaskPolicy(TASK.processId(), TASK.elementId(), List.of("claimAmount", "claimType"), OUTCOME,
+            List.of(), Map.of())),
         new Learning(3, 2, 10, 0.2, Duration.ofSeconds(30)),
         GRADUATION);
   }

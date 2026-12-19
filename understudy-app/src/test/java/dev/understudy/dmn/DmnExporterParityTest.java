@@ -15,6 +15,7 @@ import dev.understudy.learning.DecisionTree.Node;
 import dev.understudy.learning.DecisionTreeLearner;
 import dev.understudy.learning.Example;
 import dev.understudy.learning.FeatureType;
+import dev.understudy.learning.Range;
 import dev.understudy.learning.SyntheticData.Feature;
 import dev.understudy.learning.SyntheticData.Scenario;
 import java.io.ByteArrayInputStream;
@@ -192,13 +193,18 @@ class DmnExporterParityTest {
   private static Outcome expected(DecisionTree tree, Map<String, Object> variables) {
     return tree.predict(variables)
         .map(verdict -> new Outcome(verdict.label(), Outcome.rounded(verdict.confidence()), verdict.ruleId()))
-        .orElseGet(() -> new Outcome(null, Outcome.rounded(0), "missing input: " + firstUnusableInput(tree, variables)));
+        .orElseGet(() -> new Outcome(null, Outcome.rounded(0), "missing or unfamiliar input: " + firstUnusableInput(tree, variables)));
   }
 
   /** Guard rules come first, in input order, so the first unusable input names the abstention. */
   private static String firstUnusableInput(DecisionTree tree, Map<String, Object> variables) {
     return tree.features().entrySet().stream()
-        .filter(feature -> !feature.getValue().accepts(variables.get(feature.getKey())))
+        .filter(feature -> {
+          Object value = variables.get(feature.getKey());
+          Range familiar = tree.familiar().get(feature.getKey());
+          return !feature.getValue().accepts(value)
+              || familiar != null && !familiar.contains(((Number) value).doubleValue());
+        })
         .findFirst()
         .orElseThrow()
         .getKey();

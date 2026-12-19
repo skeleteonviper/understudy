@@ -57,19 +57,24 @@ public class EvidenceRepository {
       JsonNode humanDecision,
       String decidedBy,
       Instant decidedAt,
-      Boolean agreed) {}
+      Boolean agreed,
+      String review,
+      String reviewNote,
+      String reviewedBy,
+      Instant reviewedAt) {}
 
   /** One case of a graduated process and where it went. */
   public record Routing(long processInstanceKey, String route, String reason, Double confidence, Instant routedAt) {}
 
   /** One status change; {@code fromStatus} is null for the training that created the challenger. */
-  public record StatusChange(String fromStatus, String status, String reason, Instant changedAt) {}
+  public record StatusChange(String fromStatus, String status, String reason, Instant changedAt, String changedBy) {}
 
   /** Every prediction of the challenger, oldest first; only those the person decided otherwise if asked. */
   public void predictions(long challengerId, boolean disagreementsOnly, Consumer<? super Prediction> sink) {
     jdbc.sql("""
             SELECT p.user_task_key, o.process_instance_key, p.created_at, o.inputs, p.predicted, p.confidence, p.rule_id,
-                   o.status, o.outcome, o.decided_by, o.closed_at, p.agreed
+                   o.status, o.outcome, o.decided_by, o.closed_at, p.agreed,
+                   p.review, p.review_note, p.reviewed_by, p.reviewed_at
             FROM prediction p LEFT JOIN observation o ON o.user_task_key = p.user_task_key
             WHERE p.challenger_id = :challenger%s
             ORDER BY p.created_at, p.user_task_key""".formatted(disagreementsOnly ? " AND p.agreed = FALSE" : ""))
@@ -88,7 +93,11 @@ public class EvidenceRepository {
               jsonValue(row.getString("outcome")),
               row.getString("decided_by"),
               decided ? instant(row, "closed_at") : null,
-              row.getObject("agreed", Boolean.class)));
+              row.getObject("agreed", Boolean.class),
+              row.getString("review"),
+              row.getString("review_note"),
+              row.getString("reviewed_by"),
+              instant(row, "reviewed_at")));
         });
   }
 
@@ -113,12 +122,13 @@ public class EvidenceRepository {
   /** Every status the challenger has had, in order. */
   public void statusChanges(long challengerId, Consumer<? super StatusChange> sink) {
     jdbc.sql("""
-            SELECT from_status, status, reason, changed_at FROM challenger_status_change
+            SELECT from_status, status, reason, changed_at, changed_by FROM challenger_status_change
             WHERE challenger_id = :challenger ORDER BY id""")
         .param("challenger", challengerId)
         .query(row -> {
           sink.accept(new StatusChange(
-              row.getString("from_status"), row.getString("status"), row.getString("reason"), instant(row, "changed_at")));
+              row.getString("from_status"), row.getString("status"), row.getString("reason"), instant(row, "changed_at"),
+              row.getString("changed_by")));
         });
   }
 

@@ -1,6 +1,7 @@
 package dev.understudy.learning;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * How a challenger would have done on decisions it never saw: it is trained on the older part of
@@ -23,6 +24,7 @@ public record Backtest(int trainSize, int testSize, double agreement, double con
       DecisionTreeLearner learner,
       List<Example> chronological,
       List<String> features,
+      Map<String, Range> limits,
       double holdoutFraction,
       double minConfidence) {
     int testSize = (int) Math.round(chronological.size() * holdoutFraction);
@@ -30,7 +32,7 @@ public record Backtest(int trainSize, int testSize, double agreement, double con
     if (testSize < 1 || trainSize < 1) {
       throw new IllegalArgumentException("Too few decisions to backtest: " + chronological.size());
     }
-    DecisionTree tree = learner.fit(chronological.subList(0, trainSize), features);
+    DecisionTree tree = learner.fit(chronological.subList(0, trainSize), features, limits);
     List<Example> test = chronological.subList(trainSize, chronological.size());
 
     int predicted = 0;

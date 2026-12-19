@@ -182,7 +182,7 @@ macOS / Linux:
 java -jar understudy-demo/target/understudy-demo-0.3.0-SNAPSHOT.jar --demo.claims=150
 ```
 
-Every new task now gets a silent prediction, scored when the simulated handler completes it. Graduation needs at least 50 confident shadow predictions that agree with people at least 95% of the time (the defaults, see [configuration](05-configuration.md)). If the dashboard still shows "needs N more confident shadow decisions", run the demo again.
+Every new task now gets a silent prediction, scored when the simulated handler completes it. Graduation needs at least 50 confident shadow predictions that agree with people at least 95% of the time, enough of them to prove that 95% is no luck, and a review of every confident disagreement (the defaults, see [configuration](05-configuration.md)). If the dashboard still shows "needs N more confident shadow decisions", run the demo again.
 
 ## Step 6: Review in the dashboard
 

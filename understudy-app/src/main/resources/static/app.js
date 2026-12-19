@@ -229,7 +229,7 @@ function taskCard(scorecard) {
       metric('Decided', count(scorecard.volume.decided)),
       metric('Median time', duration(scorecard.volume.medianHandlingSeconds)),
       metric('Confident agreement', live ? percent(live.confidentAgreement) : '—'),
-      metric('Expected automation', live ? percent(live.coverage) : '—')),
+      metric('Confident cases', live ? percent(live.coverage) : '—')),
     h('p', { class: 'next-step', id: `step-${id}` }, scorecard.nextStep));
 }
 
@@ -300,9 +300,10 @@ function evidenceSection(detail) {
       evidenceRow('Agreement on confident decisions', percent(live.confidentAgreement),
         `at least ${percent(thresholds.agreementThreshold)}`,
         live.confident > 0 && live.confidentAgreement >= thresholds.agreementThreshold),
+      evidenceRow('Proven agreement (95% certainty)', percent(live.provenAgreement),
+        `at least ${percent(thresholds.provenAgreement)}`, live.provenAgreement >= thresholds.provenAgreement),
       evidenceRow('Agreement on all predictions', percent(live.agreement), '', null),
-      evidenceRow('Expected automation rate', percent(live.coverage),
-        `confidence at least ${percent(thresholds.minConfidence)}`, null),
+      evidenceRow('Expected automation rate', percent(expectedAutomation(detail)), 'only rules proven one by one', null),
       evidenceRow('Declined (missing or unexpected inputs)', `${count(live.abstained)} of ${count(live.scored)}`, '', null));
   }
   if (recent) {
@@ -317,6 +318,12 @@ function evidenceSection(detail) {
       `${percent(thresholds.humanSampleRate)} of confident cases audited by people`, null));
   }
   return section('Evidence', table(null, ['Measure', 'Measured', 'Required', 'Met'], rows));
+}
+
+/** The share of checked cases whose rule may decide on its own. */
+function expectedAutomation({ scorecard, ruleEvidence }) {
+  const automated = ruleEvidence.filter((rule) => rule.automated).reduce((sum, rule) => sum + rule.decisions, 0);
+  return scorecard.live.scored === 0 ? 0 : automated / scorecard.live.scored;
 }
 
 function evidenceRow(label, measured, required, met) {
@@ -367,17 +374,23 @@ function rulesSection(detail) {
     return null;
   }
   const minConfidence = detail.thresholds.minConfidence;
-  const headers = ['Rule', ...rules.inputs.map((input) => input.name), 'Decision', 'Confidence', 'Support', 'Automated'];
+  const headers = ['Rule', ...rules.inputs.map((input) => input.name), 'Decision', 'Confidence', 'Support', 'Checked by people', 'Automated'];
+  const evidence = new Map(detail.ruleEvidence.map((rule) => [rule.ruleId, rule]));
   const rows = rules.rules.map((rule) => h('tr', null,
     h('th', { scope: 'row' }, rule.id),
     rule.tests.map((test) => h('td', null, test === '-' ? 'any' : h('code', null, test))),
     h('td', null, literal(rule.outcome)),
     h('td', { class: 'num' }, percent(rule.confidence)),
     h('td', { class: 'num' }, count(rule.support)),
-    h('td', null, rule.confidence >= minConfidence ? 'yes' : 'no')));
+    h('td', { class: 'num' }, checkedByPeople(evidence.get(rule.id))),
+    h('td', null, evidence.get(rule.id)?.automated ? 'yes' : 'no')));
+  const { minRuleDecisions, agreementThreshold } = detail.thresholds;
   return section('Rules',
-    table(`Rules below ${percent(minConfidence)} confidence never decide on their own.`, headers, rows));
+    table(`A rule decides on its own only with ${percent(minConfidence)} confidence and ${minRuleDecisions} checked decisions `
+      + `at ${percent(agreementThreshold)} agreement. Values never seen before always go to a person.`, headers, rows));
 }
+
+const checkedByPeople = (evidence) => (evidence?.decisions ? `${count(evidence.agreed)} of ${count(evidence.decisions)}` : '—');
 
 function disagreementsSection(detail) {
   if (!detail.scorecard.challenger) {
@@ -393,9 +406,25 @@ function disagreementsSection(detail) {
     h('td', null, literal(case_.humanDecision), case_.decidedBy ? ` (${case_.decidedBy})` : ''),
     h('td', null, literal(case_.predicted)),
     h('td', { class: 'num' }, percent(case_.confidence)),
-    h('td', null, case_.ruleId ?? '—')));
+    h('td', null, case_.ruleId ?? '—'),
+    h('td', null, reviewCell(detail, case_))));
   return section('Recent disagreements',
-    table(null, ['Decided', 'Inputs', 'Person decided', 'Challenger predicted', 'Confidence', 'Rule'], rows));
+    table(null, ['Decided', 'Inputs', 'Person decided', 'Challenger predicted', 'Confidence', 'Rule', 'Who was right'], rows));
+}
+
+const REVIEW_LABELS = { PERSON: 'The person', CHALLENGER: 'The challenger' };
+
+/** The second opinion on a disagreement: its result, or the buttons to give one. Only confident cases need it. */
+function reviewCell(detail, case_) {
+  if (case_.review) {
+    return `${REVIEW_LABELS[case_.review]} (${case_.reviewedBy})`;
+  }
+  if (case_.confidence < detail.thresholds.minConfidence) {
+    return 'no review needed';
+  }
+  const id = taskId(detail.scorecard.task);
+  return Object.entries(REVIEW_LABELS).map(([right, label]) =>
+    actionButton(`review:${case_.userTaskKey}:${right}`, label, !isOperator(), () => review(id, case_, right, label)));
 }
 
 function policySection(detail) {
@@ -524,6 +553,21 @@ async function demote(id, challenger) {
   }
   await api(taskPath(id, '/demotion'), { method: 'POST', body: { reason: answer.reason } });
   return `Challenger v${challenger.version} demoted: people decide every case again.`;
+}
+
+async function review(id, case_, right, label) {
+  const answer = await confirmAction({
+    title: `${label} was right?`,
+    message: `The person decided ${literal(case_.humanDecision)}, the challenger predicted ${literal(case_.predicted)}. `
+      + 'Your review is final, is recorded with your name and counts in the evidence.',
+    confirmLabel: 'Save review',
+    askReason: true,
+  });
+  if (!answer) {
+    return null;
+  }
+  await api(taskPath(id, `/disagreements/${case_.userTaskKey}/review`), { method: 'POST', body: { right, note: answer.reason } });
+  return 'Review saved.';
 }
 
 async function download(path, message) {

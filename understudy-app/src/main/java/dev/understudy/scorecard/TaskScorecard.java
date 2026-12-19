@@ -106,6 +106,7 @@ public record TaskScorecard(
       long confidentAgreed,
       double agreement,
       double confidentAgreement,
+      double provenAgreement,
       double coverage) {
 
     public static Agreement of(AgreementStats stats) {
@@ -117,6 +118,7 @@ public record TaskScorecard(
           stats.confidentAgreed(),
           stats.agreement(),
           stats.confidentAgreement(),
+          stats.provenAgreement(),
           stats.coverage());
     }
   }

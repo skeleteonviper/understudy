@@ -172,7 +172,7 @@ class ScorecardServiceTest {
   void detailAddsRulesThresholdsAndDisagreements() {
     Challenger challenger = withChallenger(ChallengerStatus.SHADOW, Readiness.of(List.of(BLOCKER)));
     Disagreement disagreement = new Disagreement(
-        5, Map.of("claimAmount", 900), Fixtures.REVIEW, "anna", Fixtures.APPROVE, 0.95, "R1", Instant.now());
+        5, Map.of("claimAmount", 900), Fixtures.REVIEW, "anna", Fixtures.APPROVE, 0.95, "R1", Instant.now(), null, null);
     when(challengers.disagreements(challenger, ScorecardService.DISAGREEMENT_LIMIT)).thenReturn(List.of(disagreement));
 
     TaskDetail detail = service.detail(TASK);

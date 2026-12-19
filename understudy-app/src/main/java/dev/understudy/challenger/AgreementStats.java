@@ -23,6 +23,11 @@ public record AgreementStats(long scored, long abstained, long agreed, long conf
     return ratio(confidentAgreed, confident);
   }
 
+  /** The confident agreement that is proven, not just measured: see {@link ProvenAgreement}. */
+  public double provenAgreement() {
+    return ProvenAgreement.of(confidentAgreed, confident);
+  }
+
   /** Share of decided tasks the challenger was confident about: the achievable automation rate. */
   public double coverage() {
     return ratio(confident, scored);

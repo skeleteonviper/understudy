@@ -19,7 +19,7 @@ class BacktestTest {
   @ParameterizedTest(name = "{0} decisions, holdout {1} -> train {2}, test {3}")
   @CsvSource({"100, 0.2, 80, 20", "10, 0.25, 7, 3", "2, 0.5, 1, 1", "7, 0.1, 6, 1"})
   void holdsBackTheNewestDecisions(int size, double holdout, int trainSize, int testSize) {
-    Backtest backtest = Backtest.run(LEARNER, history(size), FEATURES, holdout, 0.5);
+    Backtest backtest = Backtest.run(LEARNER, history(size), FEATURES, Map.of(), holdout, 0.5);
 
     assertThat(backtest.trainSize()).isEqualTo(trainSize);
     assertThat(backtest.testSize()).isEqualTo(testSize);
@@ -43,8 +43,8 @@ class BacktestTest {
     history.add(example(2, "B"));
     history.add(new Example(Map.of(), "\"A\""));
 
-    Backtest confident = Backtest.run(LEARNER, history, FEATURES, 4.0 / 12, 0.8);
-    Backtest strict = Backtest.run(LEARNER, history, FEATURES, 4.0 / 12, 0.9);
+    Backtest confident = Backtest.run(LEARNER, history, FEATURES, Map.of(), 4.0 / 12, 0.8);
+    Backtest strict = Backtest.run(LEARNER, history, FEATURES, Map.of(), 4.0 / 12, 0.9);
 
     assertThat(confident.trainSize()).isEqualTo(8);
     assertThat(confident.agreement()).isCloseTo(2.0 / 3, within(1e-12));
@@ -58,7 +58,7 @@ class BacktestTest {
   @ParameterizedTest(name = "{0} decisions, holdout {1}")
   @CsvSource({"1, 0.2", "4, 0.1", "2, 0.99", "5, 1.0"})
   void failsWhenNothingCanBeHeldBackOrNothingIsLeftToTrainOn(int size, double holdout) {
-    assertThatIllegalArgumentException().isThrownBy(() -> Backtest.run(LEARNER, history(size), FEATURES, holdout, 0.5));
+    assertThatIllegalArgumentException().isThrownBy(() -> Backtest.run(LEARNER, history(size), FEATURES, Map.of(), holdout, 0.5));
   }
 
   private static List<Example> history(int size) {
