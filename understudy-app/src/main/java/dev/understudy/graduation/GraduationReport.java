@@ -73,6 +73,8 @@ public class GraduationReport {
         atLeast(Integer.toString(thresholds.minShadowDecisions())), live.confident() >= thresholds.minShadowDecisions());
     checkedRow(md, "Shadow: agreement on confident predictions", percent(live.confidentAgreement()),
         agreementTarget, live.confidentAgreement() >= thresholds.agreementThreshold());
+    checkedRow(md, "Shadow: agreement proven by that many decisions (95% certainty)", percent(live.provenAgreement()),
+        atLeast(percent(thresholds.provenAgreement())), live.provenAgreement() >= thresholds.provenAgreement());
     row(md, "Shadow: agreement on all predictions it made", percent(live.agreement()));
     row(md, "Shadow: cases it declined (missing or unexpected inputs)", live.abstained() + " of " + live.scored());
 
@@ -101,11 +103,13 @@ public class GraduationReport {
         .append("1. **Understudy decides:** the business rule task evaluates ").append(code(challenger.decisionId()))
         .append(" and stores its decision, confidence and rule id.\n")
         .append("2. **Understudy routes:** the case is decided automatically only when the confidence is at least ")
-        .append(percent(thresholds.minConfidence())).append(" and the case is not drawn for the audit sample (")
+        .append(percent(thresholds.minConfidence())).append(", the rule itself has at least ")
+        .append(thresholds.minRuleDecisions()).append(" checked decisions at ")
+        .append(percent(thresholds.agreementThreshold())).append(" agreement, and the case is not drawn for the audit sample (")
         .append(percent(thresholds.humanSampleRate())).append(" of confident cases go to a person anyway).\n")
         .append("3. **Confident:** the decision is written to ").append(code(outcomeVariable))
         .append(", exactly where the person's decision used to go.\n")
-        .append("4. **Everything else** (low confidence, missing inputs, audit sample) goes to the original user task.\n\n")
+        .append("4. **Everything else** (low confidence, missing or unfamiliar inputs, unproven rules, decisions reserved for people, audit sample) goes to the original user task.\n\n")
         .append("**Safety net.** Audited cases keep measuring agreement. If agreement on the last ")
         .append(thresholds.driftWindow()).append(" audited decisions falls below ").append(percent(thresholds.demotionThreshold()))
         .append(", Understudy demotes the task on its own and every case goes to a person again.\n\n")

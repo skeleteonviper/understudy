@@ -15,8 +15,13 @@ Each prediction is recorded when a task is **created**, before the person sees i
 | Confident prediction | A prediction with confidence at least `min-confidence` [0.9]. Only these would ever be automated. |
 | Confident agreement | Confident predictions that matched the person, divided by all confident predictions. |
 | Agreement | Non-abstained predictions that matched, divided by all non-abstained predictions. Shown for context. |
+| Proven agreement | The lowest true agreement that the number of checked decisions still allows, with 95% certainty (the exact Clopper-Pearson lower bound). 19 of 20 and 1900 of 2000 both measure 95%, but prove 78% and 94%. |
 | Coverage | Confident predictions divided by all scored tasks: the share that graduation would automate. |
-| Abstained | The challenger declined, because an input it uses was missing or had an unexpected type. |
+| Abstained | The challenger declined, because an input it uses was missing, had an unexpected type, or was a number outside the range seen in training or the policy's `limits`. |
+
+**Who was right?** People make mistakes too, so a disagreement does not say who was wrong. A second person (an operator other than the one who decided) reviews each confident disagreement on the dashboard. "The challenger" counts the case as agreement; "the person" leaves it a miss. A review needs a note, is final, and is in the evidence pack with the reviewer's name.
+
+**Every rule stands alone.** A strong overall score can hide a weak rule, so each rule needs `min-rule-decisions` [20] checked decisions of its own at `agreement-threshold` before it may decide. The others keep sending their cases to people. This is checked for every case, so a rule can earn or lose it after deployment.
 
 Confidence is the Laplace-smoothed share of past decisions in the rule's leaf that match its label: `(matching + 1) / (leaf size + number of distinct outcomes)`. Small leaves cannot reach high confidence. For example, with three possible outcomes a pure leaf needs at least 17 past decisions to reach 0.9.
 
@@ -31,6 +36,40 @@ The **backtest** (computed at training on the newest `holdout-fraction` [0.2] of
 | The challenger is `SHADOW` or `DEMOTED` | | `challenger is GRADUATED; only SHADOW or DEMOTED challengers can graduate` |
 | Confident predictions checked against people ≥ `min-shadow-decisions` | 50 | `needs N more confident shadow decisions (X of M)` |
 | Confident agreement ≥ `agreement-threshold` | 95% | `confident agreement A is below the T threshold` |
+| Proven agreement ≥ `proven-agreement` | 95% | `X of Y agreed, which proves only P agreement; T must be proven` |
+| Every confident disagreement is reviewed | | `N confident disagreements need a second person's review` |
+| At least one rule may decide on its own | 20 decisions per rule | `no single rule may decide on its own yet: ...` |
+
+### How strict should it be?
+
+| `proven-agreement` | Decisions needed with no disagreement | With one disagreement |
+|---|---|---|
+| 0.95 (default) | 59 | 93 |
+| 0.99 | 299 | 473 |
+
+For regulated decisions, start from this profile:
+
+```yaml
+understudy:
+  graduation:
+    agreement-threshold: 0.99
+    proven-agreement: 0.99
+    min-rule-decisions: 100
+    human-sample-rate: 0.1
+    demotion-threshold: 0.97
+    drift-window: 100
+    four-eyes: true
+  tasks:
+    - process-id: loan-application
+      element-id: assess-loan
+      inputs: [amount, income, score]
+      outcome: decision
+      people-only: [REJECT]        # a person always takes adverse decisions
+      limits:
+        amount: {max: 50000}       # larger loans always go to a person
+```
+
+No setting makes a decision model error-free. These numbers state how often it may still be wrong, and the audit sample keeps checking that they hold.
 
 The same rules drive the dashboard's **Ready** stage, so the dashboard cannot show a task as ready that the API would refuse. Readiness is checked again inside the status change, and the status change only succeeds from the status the request saw, so two simultaneous requests cannot both graduate, even on different replicas.
 
@@ -87,9 +126,10 @@ For every case, the generated process evaluates the DMN, then asks Understudy's 
 
 1. the task's current challenger is the version the process was built from;
 2. that challenger is `GRADUATED`;
-3. the DMN returned a decision (no guard rule matched);
+3. the DMN returned a decision (no guard rule matched: every input is present, of the expected type and within the familiar range);
 4. its confidence is at least `min-confidence`;
-5. the case is not drawn for the audit sample.
+5. the rule that decided has enough evidence of its own, and its decision is not in the policy's `people-only` list;
+6. the case is not drawn for the audit sample.
 
 Otherwise a person decides, using a copy of the original user task with the same form and assignment. Every routing decision is stored with its reason in the `routing` table. The full list of reasons is in [architecture](04-architecture.md#routing).
 

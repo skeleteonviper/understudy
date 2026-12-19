@@ -1,6 +1,7 @@
 package dev.understudy.api;
 
 import dev.understudy.challenger.ChallengerService;
+import dev.understudy.challenger.Review;
 import dev.understudy.domain.TaskRef;
 import dev.understudy.graduation.GraduationProposal;
 import dev.understudy.graduation.GraduationService;
@@ -14,6 +15,7 @@ import dev.understudy.scorecard.TaskScorecard;
 import dev.understudy.scorecard.TaskScorecard.ChallengerView;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.util.List;
 import org.springframework.http.ContentDisposition;
@@ -58,6 +60,8 @@ public class TaskController {
 
   /** Why a person pulled a graduated task back; stored with the challenger's status. */
   public record DemotionRequest(@NotBlank @Size(max = 500) String reason) {}
+
+  public record ReviewRequest(@NotNull Review right, @NotBlank @Size(max = 500) String note) {}
 
   @GetMapping
   public List<TaskScorecard> scorecards() {
@@ -109,6 +113,13 @@ public class TaskController {
     ChallengerView demoted = ChallengerView.of(challengers.demote(ref, request.reason().strip()));
     metrics.demoted(ref, Demotion.MANUAL);
     return demoted;
+  }
+
+  /** A second person's judgement on a case where the challenger and the person who decided it disagreed. */
+  @PostMapping("/{task}/disagreements/{userTaskKey}/review")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void review(@PathVariable String task, @PathVariable long userTaskKey, @Valid @RequestBody ReviewRequest request) {
+    challengers.review(TaskRef.parse(task), userTaskKey, request.right(), request.note().strip());
   }
 
   private static ResponseEntity<byte[]> attachment(Download download, MediaType type) {

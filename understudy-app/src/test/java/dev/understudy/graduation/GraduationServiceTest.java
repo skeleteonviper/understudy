@@ -21,6 +21,9 @@ import dev.understudy.challenger.ChallengerRepository;
 import dev.understudy.challenger.ChallengerService;
 import dev.understudy.challenger.ChallengerStatus;
 import dev.understudy.challenger.Readiness;
+import dev.understudy.config.CurrentUser;
+import dev.understudy.config.UnderstudyProperties.Graduation;
+import dev.understudy.config.UnderstudyProperties;
 import dev.understudy.dmn.DmnExporter;
 import dev.understudy.domain.ConflictException;
 import dev.understudy.domain.NotFoundException;
@@ -264,6 +267,24 @@ class GraduationServiceTest {
     assertThatThrownBy(() -> service.deploy(TASK))
         .isInstanceOf(ConflictException.class)
         .hasMessageContaining("is SHADOW; only a graduated challenger can be deployed");
+    verifyNoInteractions(client);
+  }
+
+  @Test
+  void fourEyesKeepsThePersonWhoGraduatedFromDeploying() {
+    graduated();
+    store(layout);
+    when(challengers.statusChangedBy(any())).thenReturn(Optional.of(CurrentUser.name()));
+    UnderstudyProperties defaults = Fixtures.properties();
+    GraduationService strict = new GraduationService(
+        challengers, proposals, definitions, graduator, new DmnExporter(), new GraduationReport(), client,
+        new TransactionTemplate(database.transactions()),
+        new UnderstudyProperties(defaults.workers(), defaults.tasks(), defaults.learning(),
+            new Graduation(0.9, 0.95, 10, 0.05, 0.9, 10, 0.7, 1, true)));
+
+    assertThatThrownBy(() -> strict.deploy(TASK))
+        .isInstanceOf(ConflictException.class)
+        .hasMessageContaining("another person must deploy it");
     verifyNoInteractions(client);
   }
 

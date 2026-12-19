@@ -158,7 +158,8 @@ Response `200`:
   "minTrainingDecisions": 60,
   "thresholds": {
     "minConfidence": 0.9, "agreementThreshold": 0.95, "minShadowDecisions": 50,
-    "humanSampleRate": 0.05, "demotionThreshold": 0.9, "driftWindow": 30
+    "humanSampleRate": 0.05, "demotionThreshold": 0.9, "driftWindow": 30,
+    "provenAgreement": 0.95, "minRuleDecisions": 20, "fourEyes": false
   },
   "rules": {
     "inputs": [ { "name": "claimAmount", "feelType": "number" }, { "name": "priorClaims", "feelType": "number" } ],
@@ -327,6 +328,20 @@ Response `200`: the challenger with `"status": "DEMOTED"` and your reason.
 | 400 | Missing or invalid body |
 | 404 | No challenger |
 | 409 | The challenger is not `GRADUATED` |
+
+## POST /api/tasks/{task}/disagreements/{userTaskKey}/review
+
+A second person's judgement on a case where the challenger and the person disagreed. Final, and stored with the reviewer's name.
+
+Body: `{"right": "PERSON" | "CHALLENGER", "note": "..."}`. Both are required; `note` has at most 500 characters.
+
+Response `204`.
+
+| Status | When |
+|---|---|
+| 400 | Missing or invalid body |
+| 404 | No challenger, or the current challenger has no disagreement on this user task |
+| 409 | Already reviewed, or the reviewer took the decision in question |
 
 ## Error format
 

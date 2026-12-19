@@ -6,6 +6,7 @@ import dev.understudy.learning.DecisionTree.Node;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.DoubleSummaryStatistics;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -43,6 +44,17 @@ public final class DecisionTreeLearner {
    * @throws IllegalArgumentException when no example is usable
    */
   public DecisionTree fit(List<Example> examples, List<String> candidateFeatures) {
+    return fit(examples, candidateFeatures, Map.of());
+  }
+
+  /**
+   * Learns like {@link #fit(List, List)} and keeps the tree to familiar ground: it abstains outside the numeric
+   * ranges seen in the examples and outside the given limits.
+   *
+   * @param limits bounds for numeric features; a limited feature is always checked, even if no rule uses it
+   * @throws IllegalArgumentException also when a limited feature is not a number in the past decisions
+   */
+  public DecisionTree fit(List<Example> examples, List<String> candidateFeatures, Map<String, Range> limits) {
     Map<String, FeatureType> types = inferTypes(examples, candidateFeatures);
     List<Example> usable = examples.stream()
         .filter(example -> types.entrySet().stream()
@@ -55,11 +67,30 @@ public final class DecisionTreeLearner {
     Node root = builder.build(allIndexes(usable.size()), 0);
     Map<String, FeatureType> used = new LinkedHashMap<>();
     types.forEach((name, type) -> {
-      if (builder.usedFeatures.contains(name)) {
+      if (builder.usedFeatures.contains(name) || limits.containsKey(name)) {
         used.put(name, type);
       }
     });
-    return new DecisionTree(used, root, usable.size());
+    for (String limited : limits.keySet()) {
+      if (used.get(limited) != FeatureType.NUMBER) {
+        throw new IllegalArgumentException("'%s' has a limit but is not a numeric input".formatted(limited));
+      }
+    }
+    Map<String, Range> familiar = new LinkedHashMap<>();
+    used.forEach((name, type) -> {
+      if (type == FeatureType.NUMBER) {
+        Range seen = seenRange(usable, name);
+        familiar.put(name, limits.containsKey(name) ? seen.and(limits.get(name)) : seen);
+      }
+    });
+    return new DecisionTree(used, root, usable.size(), familiar);
+  }
+
+  private static Range seenRange(List<Example> examples, String feature) {
+    DoubleSummaryStatistics seen = examples.stream()
+        .mapToDouble(example -> ((Number) example.features().get(feature)).doubleValue())
+        .summaryStatistics();
+    return new Range(seen.getMin(), seen.getMax());
   }
 
   /** A feature is learnable only if every non-null value it takes has one and the same type. */

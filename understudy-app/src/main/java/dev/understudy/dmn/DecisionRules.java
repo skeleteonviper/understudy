@@ -5,6 +5,7 @@ import dev.understudy.learning.DecisionTree;
 import dev.understudy.learning.DecisionTree.Condition;
 import dev.understudy.learning.DecisionTree.Node;
 import dev.understudy.learning.FeatureType;
+import dev.understudy.learning.Range;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -41,7 +42,7 @@ public record DecisionRules(List<Input> inputs, String outputType, List<Rule> ru
    * @param name the process variable
    * @param feelType FEEL type of the column
    */
-  public record Input(String name, String feelType) {
+  public record Input(String name, String feelType, Range familiar) {
 
     /** The variable as a FEEL expression; unusual names and keywords are quoted with backticks. */
     public String expression() {
@@ -50,7 +51,14 @@ public record DecisionRules(List<Input> inputs, String outputType, List<Rule> ru
 
     /** Matches a missing value or a value of the wrong type: the challenger then abstains. */
     public String missingTest() {
-      return "not(? instance of " + feelType + ")";
+      StringBuilder test = new StringBuilder("not(? instance of ").append(feelType);
+      if (familiar != null && familiar.min() != null) {
+        test.append(" and ? >= ").append(number(familiar.min()));
+      }
+      if (familiar != null && familiar.max() != null) {
+        test.append(" and ? <= ").append(number(familiar.max()));
+      }
+      return test.append(")").toString();
     }
   }
 
@@ -62,7 +70,7 @@ public record DecisionRules(List<Input> inputs, String outputType, List<Rule> ru
 
   public static DecisionRules from(DecisionTree tree) {
     List<Input> inputs = tree.features().entrySet().stream()
-        .map(feature -> new Input(feature.getKey(), feelType(feature.getValue())))
+        .map(feature -> new Input(feature.getKey(), feelType(feature.getValue()), tree.familiar().get(feature.getKey())))
         .toList();
     List<Rule> rules = new ArrayList<>();
     collect(tree.root(), new HashMap<>(), inputs, rules);
@@ -91,6 +99,10 @@ public record DecisionRules(List<Input> inputs, String outputType, List<Rule> ru
     Map<String, Constraint> next = new HashMap<>(path);
     next.put(feature, constraint);
     return next;
+  }
+
+  private static String number(double value) {
+    return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
   }
 
   private static String feelType(FeatureType type) {
@@ -138,10 +150,6 @@ public record DecisionRules(List<Input> inputs, String outputType, List<Rule> ru
         return "< " + number(upper);
       }
       return lower != null ? ">= " + number(lower) : ANY;
-    }
-
-    private static String number(double value) {
-      return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
     }
   }
 }

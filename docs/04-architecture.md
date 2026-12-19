@@ -200,8 +200,9 @@ People are the default. A case is routed `auto` only if all of these hold, check
 | Its version equals the `understudy-challenger` header of the process | `process built from vN, current challenger is vM` | `stale_process` |
 | Its status is `GRADUATED` | `challenger vN is DEMOTED` (or `SHADOW`) | `not_graduated` |
 | `understudyResult` is present | `no challenger result` | `no_result` |
-| The DMN returned a decision (no guard rule matched) | `challenger abstained: missing input: ...` | `abstained` |
+| The DMN returned a decision (no guard rule matched) | `challenger abstained: missing or unfamiliar input: ...` | `abstained` |
 | Confidence is at least `min-confidence` | `confidence below 0.9` | `low_confidence` |
+| The rule has enough evidence of its own and its decision is not reserved for people | `rule R3 may not decide on its own` | `rule_not_allowed` |
 | The case is not drawn for the audit sample (`human-sample-rate`) | `audit sample` | `audit_sample` |
 
 An `auto` case records `confident, rule R3` (for example; metric cause `confident`). The `cause` is the `understudy.routes` tag described in [operations](09-operations.md#metrics). Because the check reads the challenger's current status on every case, a demotion or retraining takes effect on the next case without redeploying.
@@ -276,7 +277,7 @@ Graduation is refused (HTTP 409) when the element is not part of the process, is
 - DMN 1.3, hit policy **FIRST**.
 - **Inputs:** only the variables the tree actually uses, with `typeRef` `number`, `string` or `boolean`. Names that are not plain FEEL names, and FEEL keywords, are quoted with backticks.
 - **Outputs:** `decision` (typed when all outcomes share a type), `confidence` (number), `rule` (string).
-- **Guard rules first:** one per input, `not(? instance of <type>)`, returning `decision = null`, `confidence = 0`, `rule = "missing input: <name>"`. The engine therefore abstains exactly where the tree abstains.
+- **Guard rules first:** one per input, `not(? instance of <type>)`, returning `decision = null`, `confidence = 0`, `rule = "missing or unfamiliar input: <name>"`. The engine therefore abstains exactly where the tree abstains.
 - **Learned rules next:** one per tree leaf, mutually exclusive, with numeric ranges (`< 20000`, `[2000..20000[`, `>= 3`) and categorical tests (`"glass"`, `not("glass", "home")`). Each rule's description gives its support and confidence.
 
 The DMN contains all learned rules, including those below `min-confidence`. Whether a rule's decision stands is decided by the route worker at run time, so `min-confidence` applies without redeploying.
@@ -351,6 +352,7 @@ The files of graduation proposals, so every replica serves and deploys the same 
 | `confidence` | DOUBLE | 0 for abstentions |
 | `rule_id` | VARCHAR(64) | Leaf that decided |
 | `agreed` | BOOLEAN | Set when the person decided; null for abstentions |
+| `review`, `review_note`, `reviewed_by`, `reviewed_at` | | A second person's verdict on a disagreement: `PERSON` or `CHALLENGER` was right |
 | `created_at`, `scored_at` | timestamp with time zone | |
 
 ### `routing`

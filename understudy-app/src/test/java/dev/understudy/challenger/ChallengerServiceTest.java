@@ -137,7 +137,10 @@ class ChallengerServiceTest {
 
     assertThat(challengers.readiness(challenger).blockers()).containsExactly(
         "needs 1 more confident shadow decisions (9 of 10)",
-        "confident agreement 88.9% is below the 95.0% threshold");
+        "confident agreement 88.9% is below the 95.0% threshold",
+        "8 of 9 agreed, which proves only 57.1% agreement; 70.0% must be proven",
+        "1 confident disagreements need a second person's review",
+        "no single rule may decide on its own yet: each needs 1 checked decisions at 95.0% agreement");
   }
 
   @Test
@@ -166,6 +169,50 @@ class ChallengerServiceTest {
     Challenger demoted = challengers.demote(TASK, "manual: new regulation");
     assertThat(demoted.status()).isEqualTo(ChallengerStatus.DEMOTED);
     assertThat(demoted.statusReason()).isEqualTo("manual: new regulation");
+  }
+
+  @Test
+  void aSecondPersonsReviewSettlesWhoWasRight() {
+    decideClaims(40);
+    Challenger challenger = challengers.train(TASK);
+    shadowDecisions(challenger, 1, 10, APPROVE);
+    disagreement(challenger, 100, "dana");
+    disagreement(challenger, 101, "system:understudy");
+
+    assertThatThrownBy(() -> challengers.review(TASK, 101, Review.CHALLENGER, "mine"))
+        .isInstanceOf(ConflictException.class).hasMessageContaining("another person must review it");
+    assertThatThrownBy(() -> challengers.review(TASK, 1, Review.CHALLENGER, "they agreed"))
+        .isInstanceOf(NotFoundException.class);
+
+    challengers.review(TASK, 100, Review.CHALLENGER, "dana overlooked the amount");
+
+    assertThat(challengers.liveStats(challenger).confidentAgreed()).isEqualTo(11);
+    assertThat(challengers.recentStats(challenger).confidentAgreed()).isEqualTo(9);
+    assertThat(challengers.disagreements(challenger, 10)).extracting(Disagreement::userTaskKey).containsExactly(101L, 100L);
+    assertThatThrownBy(() -> challengers.review(TASK, 100, Review.PERSON, "changed my mind"))
+        .isInstanceOf(ConflictException.class).hasMessageContaining("already reviewed");
+  }
+
+  @Test
+  void aRuleDecidesOnItsOwnOnlyWithItsOwnEvidence() {
+    decideClaims(40);
+    Challenger challenger = challengers.train(TASK);
+    assertThat(challengers.ruleEvidence(challenger)).noneMatch(RuleEvidence::automated);
+
+    shadowDecisions(challenger, 1, 10, APPROVE);
+    assertThat(challengers.ruleEvidence(challenger)).filteredOn(RuleEvidence::automated)
+        .containsExactly(new RuleEvidence("R1", 10, 10, true));
+
+    shadowDecisions(challenger, 100, 1, REVIEW);
+    assertThat(challengers.ruleEvidence(challenger)).as("10 of 11 is below 95%").noneMatch(RuleEvidence::automated);
+  }
+
+  private void disagreement(Challenger challenger, long key, String person) {
+    Map<String, Object> inputs = Map.of("claimAmount", 500, "claimType", "GLASS");
+    observations.decide(
+        new TaskEvent(Lifecycle.COMPLETING, TASK, key, 7L, person, inputs, Instant.ofEpochSecond(1_800_000_000L + key)),
+        inputs, REVIEW);
+    shadowDecisions(challenger, key, 1, REVIEW);
   }
 
   @Test

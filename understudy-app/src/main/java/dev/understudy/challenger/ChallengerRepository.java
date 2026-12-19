@@ -1,5 +1,6 @@
 package dev.understudy.challenger;
 
+import dev.understudy.config.CurrentUser;
 import dev.understudy.domain.ConflictException;
 import dev.understudy.domain.TaskRef;
 import dev.understudy.learning.Backtest;
@@ -131,17 +132,26 @@ public class ChallengerRepository {
 
   private void recordStatusChange(long challengerId, ChallengerStatus from, ChallengerStatus to, String reason, Instant at) {
     jdbc.sql("""
-            INSERT INTO challenger_status_change (challenger_id, from_status, status, reason, changed_at)
-            VALUES (:challenger, :from, :to, :reason, :at)""")
+            INSERT INTO challenger_status_change (challenger_id, from_status, status, reason, changed_at, changed_by)
+            VALUES (:challenger, :from, :to, :reason, :at, :by)""")
         .param("challenger", challengerId)
         .param("from", from == null ? null : from.name())
         .param("to", to.name())
         .param("reason", reason)
         .param("at", Timestamp.from(at))
+        .param("by", CurrentUser.name())
         .update();
   }
 
   /** Microseconds: the precision PostgreSQL and H2 store, so a returned challenger equals its reloaded self. */
+  /** Who brought the challenger into its present status. */
+  public Optional<String> statusChangedBy(Challenger challenger) {
+    return jdbc.sql("SELECT changed_by FROM challenger_status_change WHERE challenger_id = :id ORDER BY id DESC LIMIT 1")
+        .param("id", challenger.id())
+        .query((row, index) -> Optional.ofNullable(row.getString("changed_by")))
+        .single();
+  }
+
   private static Instant now() {
     return Instant.now().truncatedTo(ChronoUnit.MICROS);
   }

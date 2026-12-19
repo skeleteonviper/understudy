@@ -1,11 +1,13 @@
 package dev.understudy.challenger;
 
 import dev.understudy.capture.ObservationRepository;
+import dev.understudy.config.CurrentUser;
 import dev.understudy.config.UnderstudyProperties;
 import dev.understudy.config.UnderstudyProperties.Graduation;
 import dev.understudy.config.UnderstudyProperties.Learning;
 import dev.understudy.config.UnderstudyProperties.TaskPolicy;
 import dev.understudy.domain.ConflictException;
+import dev.understudy.domain.Literal;
 import dev.understudy.domain.NotFoundException;
 import dev.understudy.domain.TaskRef;
 import dev.understudy.learning.Backtest;
@@ -16,7 +18,10 @@ import dev.understudy.metrics.UnderstudyMetrics;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -122,8 +127,9 @@ public class ChallengerService {
     DecisionTreeLearner learner = new DecisionTreeLearner(learning.maxDepth(), learning.minSamplesLeaf());
     try {
       Backtest backtest = Backtest.run(
-          learner, examples, policy.inputs(), learning.holdoutFraction(), properties.graduation().minConfidence());
-      return new Learned(learner.fit(examples, policy.inputs()), backtest, examples.size());
+          learner, examples, policy.inputs(), policy.limits(), learning.holdoutFraction(),
+          properties.graduation().minConfidence());
+      return new Learned(learner.fit(examples, policy.inputs(), policy.limits()), backtest, examples.size());
     } catch (IllegalArgumentException unlearnable) {
       throw new ConflictException("Cannot learn a challenger for %s: %s".formatted(task, unlearnable.getMessage()));
     }
@@ -174,6 +180,19 @@ public class ChallengerService {
       blockers.add("confident agreement %s is below the %s threshold"
           .formatted(percent(live.confidentAgreement()), percent(graduation.agreementThreshold())));
     }
+    if (live.confident() > 0 && live.provenAgreement() < graduation.provenAgreement()) {
+      blockers.add("%d of %d agreed, which proves only %s agreement; %s must be proven"
+          .formatted(live.confidentAgreed(), live.confident(), percent(live.provenAgreement()),
+              percent(graduation.provenAgreement())));
+    }
+    long unreviewed = predictions.unreviewed(challenger.id(), graduation.minConfidence());
+    if (unreviewed > 0) {
+      blockers.add("%d confident disagreements need a second person's review".formatted(unreviewed));
+    }
+    if (live.confident() > 0 && ruleEvidence(challenger).stream().noneMatch(RuleEvidence::automated)) {
+      blockers.add("no single rule may decide on its own yet: each needs %d checked decisions at %s agreement"
+          .formatted(graduation.minRuleDecisions(), percent(graduation.agreementThreshold())));
+    }
     if (challenger.status() == ChallengerStatus.DEMOTED) {
       // Lifetime numbers still include the good months before the drift; only fresh evidence counts.
       AgreementStats recent = recentStats(challenger);
@@ -185,6 +204,57 @@ public class ChallengerService {
       }
     }
     return Readiness.of(blockers);
+  }
+
+  /**
+   * The evidence for every rule, and whether it may decide on its own. A rule earns that by itself: a strong
+   * overall score cannot hide a weak rule, and a rule whose audited cases go wrong loses it again.
+   */
+  public List<RuleEvidence> ruleEvidence(Challenger challenger) {
+    Graduation graduation = properties.graduation();
+    Map<String, long[]> counts = predictions.ruleCounts(challenger.id(), graduation.minConfidence());
+    Set<String> peopleOnly = properties.policy(challenger.task()).stream()
+        .flatMap(policy -> policy.peopleOnly().stream())
+        .flatMap(decision -> Literal.of(decision).stream())
+        .collect(Collectors.toSet());
+    return challenger.tree().leaves().stream()
+        .map(leaf -> {
+          long[] checked = counts.getOrDefault(leaf.ruleId(), new long[2]);
+          boolean automated = leaf.confidence() >= graduation.minConfidence()
+              && !peopleOnly.contains(leaf.label())
+              && checked[0] >= graduation.minRuleDecisions()
+              && checked[1] >= graduation.agreementThreshold() * checked[0];
+          return new RuleEvidence(leaf.ruleId(), checked[0], checked[1], automated);
+        })
+        .toList();
+  }
+
+  /**
+   * Records a second person's judgement on a disagreement. It is final, so evidence cannot be adjusted later.
+   *
+   * @throws NotFoundException when the current challenger has no such disagreement
+   * @throws ConflictException when it was already reviewed, or the reviewer took the decision in question
+   */
+  @Transactional
+  public void review(TaskRef task, long userTaskKey, Review review, String note) {
+    Challenger challenger = challengers.current(task)
+        .orElseThrow(() -> new NotFoundException("No challenger has been trained for " + task));
+    String person = predictions.disagreeingPerson(challenger.id(), userTaskKey)
+        .orElseThrow(() -> new NotFoundException("Challenger v%d of %s has no disagreement on user task %d"
+            .formatted(challenger.version(), task, userTaskKey)));
+    String reviewer = CurrentUser.name();
+    if (reviewer.equals(person)) {
+      throw new ConflictException("%s took this decision; another person must review it".formatted(reviewer));
+    }
+    if (!predictions.review(challenger.id(), userTaskKey, review, note, reviewer)) {
+      throw new ConflictException("The disagreement on user task %d is already reviewed".formatted(userTaskKey));
+    }
+    log.info("{} reviewed the disagreement on user task {} of {}: {} was right", reviewer, userTaskKey, task, review);
+  }
+
+  /** Who brought the challenger into its present status, e.g. who graduated it. */
+  public Optional<String> statusChangedBy(Challenger challenger) {
+    return challengers.statusChangedBy(challenger);
   }
 
   /**
@@ -230,9 +300,9 @@ public class ChallengerService {
     return demoted;
   }
 
-  /** The most recent cases where the challenger and the person disagreed, newest first. */
+  /** Cases where the challenger and the person disagreed; those that need a review come first. */
   public List<Disagreement> disagreements(Challenger challenger, int limit) {
-    return predictions.disagreements(challenger.id(), limit);
+    return predictions.disagreements(challenger.id(), properties.graduation().minConfidence(), limit);
   }
 
   /** Formats a ratio such as 0.931 as {@code 93.1%}, independent of the server's locale. */

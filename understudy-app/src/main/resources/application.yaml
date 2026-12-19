@@ -58,6 +58,9 @@ understudy:
     human-sample-rate: 0.05       # share of confident cases still sent to people after graduation
     demotion-threshold: 0.9       # a graduated task is demoted when sampled agreement falls below this
     drift-window: 30              # recent audited decisions the demotion check looks at
+    proven-agreement: 0.95        # agreement that must be proven, not just measured (95% certainty)
+    min-rule-decisions: 20        # checked decisions each rule needs before it may decide on its own
+    four-eyes: false              # true: whoever graduates a challenger may not deploy it
 
   # Tasks Understudy learns from. Only the listed variables are ever read or stored.
   tasks:

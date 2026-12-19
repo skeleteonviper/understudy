@@ -6,12 +6,15 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import dev.understudy.challenger.Challenger;
 import dev.understudy.challenger.ChallengerService;
 import dev.understudy.challenger.ChallengerStatus;
+import dev.understudy.challenger.RuleEvidence;
 import dev.understudy.support.Fixtures;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -70,15 +73,28 @@ class RoutingServiceTest {
     Map<String, Object> abstained = new HashMap<>();
     abstained.put("decision", null);
     abstained.put("confidence", 0);
-    abstained.put("rule", "missing input: claimAmount");
-    assertHuman(1, abstained, RouteCause.ABSTAINED, "challenger abstained: missing input: claimAmount");
+    abstained.put("rule", "missing or unfamiliar input: claimAmount");
+    assertHuman(1, abstained, RouteCause.ABSTAINED, "challenger abstained: missing or unfamiliar input: claimAmount");
     assertHuman(1, Map.of("decision", "REVIEW", "confidence", 0.6, "rule", "R2"),
         RouteCause.LOW_CONFIDENCE, "confidence below 0.9");
     assertHuman(1, Map.of("decision", "REVIEW", "rule", "R2"), RouteCause.LOW_CONFIDENCE, "confidence below 0.9");
   }
 
-  private void current(int version, ChallengerStatus status) {
-    when(challengers.current(TASK)).thenReturn(Optional.of(Fixtures.challenger(version, status)));
+  @Test
+  void sendsACaseToPeopleWhenItsRuleMayNotDecideOnItsOwn() {
+    Challenger challenger = current(1, ChallengerStatus.GRADUATED);
+    when(challengers.ruleEvidence(challenger)).thenReturn(List.of(new RuleEvidence("R1", 5, 5, false)));
+    assertHuman(1, CONFIDENT, RouteCause.RULE_NOT_ALLOWED, "rule R1 may not decide on its own");
+
+    when(challengers.ruleEvidence(challenger)).thenReturn(List.of(new RuleEvidence("R2", 90, 90, true)));
+    assertThat(routing.route(TASK, 1, INSTANCE, CONFIDENT).cause()).isEqualTo(RouteCause.RULE_NOT_ALLOWED);
+  }
+
+  private Challenger current(int version, ChallengerStatus status) {
+    Challenger challenger = Fixtures.challenger(version, status);
+    when(challengers.current(TASK)).thenReturn(Optional.of(challenger));
+    when(challengers.ruleEvidence(challenger)).thenReturn(List.of(new RuleEvidence("R1", 50, 50, true)));
+    return challenger;
   }
 
   private void assertHuman(int version, Object result, RouteCause cause, String reason) {

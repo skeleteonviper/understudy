@@ -117,11 +117,11 @@ public class DmnExporter {
       writeRule(
           xml,
           "Guard_" + (i + 1),
-          "'" + input.name() + "' is missing or has an unexpected type: a person decides",
+          "'" + input.name() + "' is missing, has an unexpected type or an unfamiliar value: a person decides",
           tests,
           "null",
           "0",
-          Literal.of("missing input: " + input.name()).orElseThrow());
+          Literal.of("missing or unfamiliar input: " + input.name()).orElseThrow());
     }
   }
 

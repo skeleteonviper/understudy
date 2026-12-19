@@ -26,6 +26,8 @@ Each entry opts one user task into learning. Understudy reads and stores only th
 | `element-id` | yes | Element id of the user task |
 | `inputs` | yes, at least one | Variables the person sees when deciding (the features) |
 | `outcome` | yes | Variable the person's decision is written to (the label). Must hold a string, number or boolean |
+| `people-only` | no | Decisions only a person may take, for example `[REJECT]`. Never automated, however certain |
+| `limits` | no | Bounds for numeric inputs, for example `claimAmount: {min: 0, max: 5000}`. A case outside them always goes to a person |
 
 Default (the demo task):
 
@@ -76,6 +78,9 @@ Tips:
 | `human-sample-rate` | `0.05` | 0.0 to 1.0 | Share of confident cases still sent to people after graduation (the audit sample). |
 | `demotion-threshold` | `0.9` | 0.5 to 1.0 | A graduated task is demoted when agreement over the drift window falls below this. |
 | `drift-window` | `30` | at least 10 | Number of most recent audited confident decisions the drift check looks at. |
+| `proven-agreement` | `0.95` | 0.5 to below 1.0 | Agreement that must be proven with 95% certainty, not just measured, to graduate. 0.95 needs at least 59 checked decisions, 0.99 at least 299. |
+| `min-rule-decisions` | `20` | at least 1 | Checked confident decisions each single rule needs before it may decide on its own. |
+| `four-eyes` | `false` | | Whether the person who graduated a challenger is barred from deploying it. |
 
 How these are used is explained in [graduation and safety](07-graduation-and-safety.md). Setting `human-sample-rate` to `0` turns off auditing, and with it drift detection; it is allowed but not recommended.
 

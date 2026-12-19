@@ -19,6 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import dev.understudy.challenger.AgreementStats;
 import dev.understudy.challenger.ChallengerService;
 import dev.understudy.challenger.ChallengerStatus;
+import dev.understudy.challenger.Review;
 import dev.understudy.challenger.Readiness;
 import dev.understudy.domain.ConflictException;
 import dev.understudy.domain.NotFoundException;
@@ -226,6 +227,18 @@ class TaskControllerTest {
     authorized(post(TASK_PATH + "/demotion").contentType(MediaType.APPLICATION_JSON).content("{"))
         .andExpect(status().isBadRequest());
     verifyNoInteractions(challengers);
+  }
+
+  @Test
+  void reviewStoresWhoWasRightWithTheTrimmedNote() throws Exception {
+    authorized(post(TASK_PATH + "/disagreements/42/review").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"right\": \"CHALLENGER\", \"note\": \" amount overlooked \"}"))
+        .andExpect(status().isNoContent());
+    verify(challengers).review(TASK, 42, Review.CHALLENGER, "amount overlooked");
+
+    authorized(post(TASK_PATH + "/disagreements/42/review").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"note\": \"no verdict\"}"))
+        .andExpect(status().isBadRequest());
   }
 
   // ---- errors ----------------------------------------------------------------------------------

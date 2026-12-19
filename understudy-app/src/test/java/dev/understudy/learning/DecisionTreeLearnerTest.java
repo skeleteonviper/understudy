@@ -197,4 +197,22 @@ class DecisionTreeLearnerTest {
       }
     }
   }
+
+  @Test
+  void abstainsOutsideTheSeenRangeAndThePolicyLimits() {
+    List<Example> examples = IntStream.rangeClosed(1, 40)
+        .mapToObj(i -> new Example(Map.of("amount", i * 100, "age", i), i <= 20 ? "\"A\"" : "\"B\""))
+        .toList();
+
+    DecisionTree tree = new DecisionTreeLearner(1, 5)
+        .fit(examples, List.of("amount", "age"), Map.of("age", new Range(null, 30.0)));
+
+    assertThat(tree.predict(Map.of("amount", 100, "age", 5))).isPresent();
+    assertThat(tree.predict(Map.of("amount", 99, "age", 5))).as("smaller than anything seen").isEmpty();
+    assertThat(tree.predict(Map.of("amount", 4_001, "age", 5))).as("larger than anything seen").isEmpty();
+    assertThat(tree.predict(Map.of("amount", 3_500, "age", 31))).as("above the policy's limit").isEmpty();
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> new DecisionTreeLearner(1, 5).fit(examples, List.of("amount"), Map.of("typo", new Range(0.0, 1.0))))
+        .withMessageContaining("'typo' has a limit");
+  }
 }
