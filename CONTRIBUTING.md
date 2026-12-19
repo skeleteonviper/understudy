@@ -102,7 +102,7 @@ helm template understudy charts/understudy --values charts/understudy/ci/full-va
 
 1. In one commit on `main`, set the release version (for example `0.2.0`) in all three POMs (`mvn versions:set -DnewVersion=0.2.0 -DgenerateBackupPoms=false`) and as `version` and `appVersion` in `charts/understudy/Chart.yaml`.
 2. Tag that commit `v0.2.0` and push the tag. The release workflow (`.github/workflows/release.yml`) checks that the tag matches the POM and chart versions, runs `mvn verify`, pushes the image `ghcr.io/skeleteonviper/understudy:0.2.0` and `:latest` (amd64 and arm64), pushes the chart to `oci://ghcr.io/skeleteonviper/charts/understudy`, and creates a GitHub Release with generated notes, the service jar and the chart.
-3. Set the next development version (`0.3.0-SNAPSHOT`) in the POMs.
+3. Set the next development version (`0.3.0`) in the POMs.
 
 The first time, make the `understudy` image and the `charts/understudy` package public in the GitHub package settings.
 

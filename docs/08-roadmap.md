@@ -6,7 +6,7 @@ Understudy covers the full loop from observing people to a deployed, audited dec
 
 ### SaaS validation
 
-Run the [SaaS guide](10-camunda-saas.md) end to end against a live Camunda 8.10 SaaS cluster and resolve its steps marked "Unverified" (listener creation and the exact authorizations for task listener jobs).
+Run the [SaaS guide](10-camunda-saas.md) end to end against a live Camunda 8.10 SaaS cluster and resolve its steps marked "Unverified".
 
 ## Medium term
 

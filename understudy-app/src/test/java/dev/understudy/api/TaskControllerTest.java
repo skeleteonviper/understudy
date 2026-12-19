@@ -41,6 +41,7 @@ import dev.understudy.scorecard.TaskScorecard.Volume;
 import dev.understudy.support.ApiSlice;
 import dev.understudy.support.Fixtures;
 import io.camunda.client.api.command.ClientException;
+import io.camunda.client.api.command.ClientHttpException;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.Base64;
 import java.util.List;
@@ -283,6 +284,16 @@ class TaskControllerTest {
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.detail").value("Challenger v1 of " + TASK + " is not ready to graduate"))
         .andExpect(jsonPath("$.reasons[0]").value("needs 2 more confident shadow decisions"));
+  }
+
+  @Test
+  void saysWhenCamundaRefusesForLackOfPermission() throws Exception {
+    when(graduation.deploy(TASK)).thenThrow(new ClientHttpException(403, "Forbidden"));
+
+    authorized(post(TASK_PATH + "/graduation/deployment"))
+        .andExpect(status().isBadGateway())
+        .andExpect(jsonPath("$.camundaStatus").value(403))
+        .andExpect(jsonPath("$.detail").value(containsString("lacks the permission")));
   }
 
   @Test

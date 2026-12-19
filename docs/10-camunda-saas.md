@@ -101,7 +101,7 @@ Understudy does not evaluate decisions, read process instance variables through 
 
 `RESOURCE: CREATE` lets the client deploy any process. If your deployments go through your own pipeline, leave it out: download the proposal (`graduation.zip`) and deploy it there.
 
-**Unverified:** whether completing a *task listener* job needs any permission beyond `UPDATE_PROCESS_INSTANCE` (for example `UPDATE_USER_TASK`). The authorization reference does not say. If listener jobs are activated but completing them fails with 403, add `UPDATE_USER_TASK` on `PROCESS_DEFINITION` and let us know.
+Completing the listener jobs needs no further permission. This exact set was tested on a Self-Managed 8.10.13 cluster with authorizations on: observing, training, graduating and routing work with the two `PROCESS_DEFINITION` permissions, and deploying is refused until `RESOURCE: CREATE` is granted.
 
 ## 4. Create the global user task listener
 

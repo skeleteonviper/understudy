@@ -8,9 +8,9 @@ Use any Spring Boot configuration source. The common ones:
 
 | Method | Example |
 |---|---|
-| Command line | `java -jar understudy-app-0.3.0-SNAPSHOT.jar --understudy.graduation.min-confidence=0.95` |
+| Command line | `java -jar understudy-app-0.3.0.jar --understudy.graduation.min-confidence=0.95` |
 | Environment variable | `UNDERSTUDY_GRADUATION_MINCONFIDENCE=0.95` |
-| Extra YAML file | `java -jar understudy-app-0.3.0-SNAPSHOT.jar --spring.config.additional-location=file:./understudy.yaml` |
+| Extra YAML file | `java -jar understudy-app-0.3.0.jar --spring.config.additional-location=file:./understudy.yaml` |
 
 Environment variable names follow Spring Boot's relaxed binding: upper case, `.` becomes `_`, and `-` is removed. For example `understudy.learning.max-depth` becomes `UNDERSTUDY_LEARNING_MAXDEPTH`.
 
@@ -351,13 +351,14 @@ See the [Camunda Spring Boot starter configuration](https://docs.camunda.io/docs
 
 ### Permissions on a secured cluster
 
-When authorizations are enabled, the identity Understudy uses needs to:
+Give Understudy an account of its own. When authorizations are enabled, it needs only these, tested on a Self-Managed 8.10.13 cluster:
 
-- activate and complete jobs of types `understudy-capture` and `understudy-route`;
-- search process definitions and read their BPMN XML (graduation);
-- deploy resources (only if you deploy graduations through Understudy rather than your own pipeline).
+| Resource type | Permissions | For |
+|---|---|---|
+| `PROCESS_DEFINITION` | `UPDATE_PROCESS_INSTANCE`, `READ_PROCESS_DEFINITION` | Observing tasks, graduating and routing |
+| `RESOURCE` (`*`) | `CREATE` | Deploying graduations through Understudy; leave it out if your own pipeline deploys them |
 
-Grant these in the cluster's Admin UI. See the Camunda documentation on authorizations for the exact resource types.
+Grant them in the cluster's Admin application, for the observed processes or for `*` ([which to choose](10-camunda-saas.md#3-grant-authorizations)). For a cluster with Basic authentication, set `CAMUNDA_AUTH_METHOD=basic`, `CAMUNDA_CLIENT_AUTH_USERNAME` and `CAMUNDA_CLIENT_AUTH_PASSWORD`.
 
 ## Global user task listener
 
@@ -431,7 +432,7 @@ Windows (PowerShell):
 ```powershell
 $env:UNDERSTUDY_DB_URL = "jdbc:postgresql://db.example.com:5432/understudy"
 $env:UNDERSTUDY_DB_PASSWORD = "..."
-java -jar understudy-app/target/understudy-app-0.3.0-SNAPSHOT.jar
+java -jar understudy-app/target/understudy-app-0.3.0.jar
 ```
 
 macOS / Linux:
@@ -439,7 +440,7 @@ macOS / Linux:
 ```bash
 UNDERSTUDY_DB_URL=jdbc:postgresql://db.example.com:5432/understudy \
 UNDERSTUDY_DB_PASSWORD=... \
-  java -jar understudy-app/target/understudy-app-0.3.0-SNAPSHOT.jar
+  java -jar understudy-app/target/understudy-app-0.3.0.jar
 ```
 
 All replicas share the one database, which holds all of Understudy's state, graduation proposals included. Understudy writes no files of its own. See [scaling](04-architecture.md#scaling-and-production).
