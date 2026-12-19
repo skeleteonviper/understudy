@@ -36,7 +36,7 @@ public class RouteJobHandler implements JobHandler {
   private static TaskRef task(ActivatedJob job) {
     String value = header(job, ProcessContract.HEADER_TASK);
     try {
-      return TaskRef.parse(value);
+      return TaskRef.parse(value).inTenant(job.getTenantId());
     } catch (IllegalArgumentException e) {
       throw invalid(job, ProcessContract.HEADER_TASK, value, e.getMessage());
     }

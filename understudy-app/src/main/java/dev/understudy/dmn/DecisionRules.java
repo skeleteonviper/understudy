@@ -42,11 +42,15 @@ public record DecisionRules(List<Input> inputs, String outputType, List<Rule> ru
    * @param name the process variable
    * @param feelType FEEL type of the column
    */
-  public record Input(String name, String feelType, Range familiar, List<String> known) {
+  public record Input(String name, String feelType, Range familiar, List<String> known, String whenMissing) {
 
-    /** The variable as a FEEL expression; unusual names and keywords are quoted with backticks. */
+    /**
+     * The variable, or the value a missing one counts as, as a FEEL expression; unusual names and keywords are quoted
+     * with backticks.
+     */
     public String expression() {
-      return FEEL_NAME.matcher(name).matches() && !FEEL_KEYWORDS.contains(name) ? name : "`" + name + "`";
+      String variable = FEEL_NAME.matcher(name).matches() && !FEEL_KEYWORDS.contains(name) ? name : "`" + name + "`";
+      return whenMissing == null ? variable : "if " + variable + " = null then " + whenMissing + " else " + variable;
     }
 
     /** Matches a missing or unfamiliar value or one of the wrong type: the challenger then abstains. */
@@ -74,7 +78,8 @@ public record DecisionRules(List<Input> inputs, String outputType, List<Rule> ru
   public static DecisionRules from(DecisionTree tree) {
     List<Input> inputs = tree.features().entrySet().stream()
         .map(feature -> new Input(feature.getKey(), feelType(feature.getValue()),
-            tree.familiar().get(feature.getKey()), tree.known().get(feature.getKey())))
+            tree.familiar().get(feature.getKey()), tree.known().get(feature.getKey()),
+            Literal.of(tree.whenMissing().get(feature.getKey())).orElse(null)))
         .toList();
     List<Rule> rules = new ArrayList<>();
     collect(tree.root(), new HashMap<>(), inputs, rules);

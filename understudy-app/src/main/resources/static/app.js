@@ -87,7 +87,9 @@ async function problemOf(response) {
 }
 
 const getJson = async (path) => (await api(path)).json();
-const taskId = (task) => `${task.processId}:${task.elementId}`;
+const DEFAULT_TENANT = '<default>';
+const tenantOf = (task) => (task.tenantId === DEFAULT_TENANT ? '' : task.tenantId);
+const taskId = (task) => [task.processId, task.elementId, tenantOf(task)].filter(Boolean).join(':');
 const taskPath = (id, suffix = '') => `/api/tasks/${encodeURIComponent(id)}${suffix}`;
 
 // ---- refresh ----------------------------------------------------------------------------------
@@ -224,7 +226,7 @@ function taskCard(scorecard) {
           'aria-describedby': `step-${id}`,
         }, scorecard.task.elementId)),
       stageBadge(scorecard.stage)),
-    h('span', { class: 'task-process' }, scorecard.task.processId),
+    h('span', { class: 'task-process' }, scorecard.task.processId + (tenantOf(scorecard.task) && ` · tenant ${tenantOf(scorecard.task)}`)),
     h('dl', { class: 'task-metrics' },
       metric('Decided', count(scorecard.volume.decided)),
       metric('Median time', duration(scorecard.volume.medianHandlingSeconds)),
@@ -269,7 +271,7 @@ function detailHeader(scorecard) {
   return h('div', { class: 'detail-header' },
     h('div', null,
       h('p', { class: 'detail-title' }, scorecard.task.elementId),
-      h('p', { class: 'task-process' }, `Process ${scorecard.task.processId}`),
+      h('p', { class: 'task-process' }, `Process ${scorecard.task.processId}${tenantOf(scorecard.task) && `, tenant ${tenantOf(scorecard.task)}`}`),
       h('p', { class: 'next-step' }, scorecard.nextStep)),
     stageBadge(scorecard.stage));
 }
@@ -456,6 +458,7 @@ function actionBar(detail) {
       actionButton('graduate', 'Graduate', viewer || !graduatable, () => graduate(id, challenger), 'primary'),
       actionButton('proposal', 'Download proposal', !hasProposal,
         () => download(taskPath(id, '/graduation.zip'), 'Graduation proposal downloaded.')),
+      actionButton('pull-request', 'Open pull request', viewer || !hasProposal, () => openPullRequest(id)),
       actionButton('evidence', 'Download evidence', !challenger,
         () => download(taskPath(id, '/evidence.zip'), 'Evidence pack downloaded.')),
       actionButton('deploy', 'Deploy', viewer || !graduated, () => deploy(id, challenger)),
@@ -523,6 +526,19 @@ async function graduate(id, challenger) {
   }
   const proposal = await (await api(taskPath(id, '/graduation'), { method: 'POST' })).json();
   return `Challenger v${proposal.challengerVersion} graduated. Download the proposal, review it, then deploy. ${proposal.deploymentHint}`;
+}
+
+async function openPullRequest(id) {
+  if (!await confirmAction({
+    title: 'Open a pull request?',
+    message: 'The proposal is committed to a new branch of the configured GitHub repository and opened for review there. '
+      + 'Nothing is deployed.',
+    confirmLabel: 'Open pull request',
+  })) {
+    return null;
+  }
+  const { url } = await (await api(taskPath(id, '/graduation/pull-request'), { method: 'POST' })).json();
+  return `Pull request opened: ${url}`;
 }
 
 async function deploy(id, challenger) {

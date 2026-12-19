@@ -1,7 +1,7 @@
 package dev.understudy.graduation;
 
-import dev.understudy.domain.ConflictException;
 import dev.understudy.domain.NotFoundException;
+import dev.understudy.domain.TaskRef;
 import io.camunda.client.CamundaClient;
 import io.camunda.client.api.search.response.ProcessDefinition;
 import java.util.List;
@@ -24,24 +24,19 @@ public class ProcessDefinitionSource {
   }
 
   /**
-   * The BPMN XML of the latest deployed version of a process.
+   * The BPMN XML of the latest version of the task's process deployed to its tenant.
    *
-   * @throws NotFoundException when no version of the process is deployed
-   * @throws ConflictException when the process is deployed to several tenants, so "latest" is ambiguous
+   * @throws NotFoundException when no version of the process is deployed to that tenant
    */
-  public String latestXml(String processId) {
+  public String latestXml(TaskRef task) {
     List<ProcessDefinition> latest = client.newProcessDefinitionSearchRequest()
-        .filter(filter -> filter.processDefinitionId(processId).isLatestVersion(true))
+        .filter(filter -> filter.processDefinitionId(task.processId()).tenantId(task.tenantId()).isLatestVersion(true))
         .send()
         .join()
         .items();
     if (latest.isEmpty()) {
-      throw new NotFoundException("Process '" + processId + "' is not deployed to the Camunda cluster");
-    }
-    if (latest.size() > 1) {
-      throw new ConflictException("Process '" + processId + "' is deployed to several tenants",
-          List.of("graduation works on one deployed process; found it in tenants "
-              + latest.stream().map(ProcessDefinition::getTenantId).toList()));
+      throw new NotFoundException("Process '%s' is not deployed to the Camunda cluster for tenant %s"
+          .formatted(task.processId(), task.tenantId()));
     }
     return client.newProcessDefinitionGetXmlRequest(latest.getFirst().getProcessDefinitionKey()).send().join();
   }

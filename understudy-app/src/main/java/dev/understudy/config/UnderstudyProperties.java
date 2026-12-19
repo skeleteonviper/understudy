@@ -31,9 +31,17 @@ public record UnderstudyProperties(
     @DefaultValue List<@Valid TaskPolicy> tasks,
     @Valid @DefaultValue Learning learning,
     @Valid @DefaultValue Graduation graduation,
-    @Valid @DefaultValue Reader reader) {
+    @Valid @DefaultValue Reader reader,
+    @Valid @DefaultValue Git git) {
 
   public UnderstudyProperties {
+    if (workers != null && tasks != null) {
+      tasks.stream().map(TaskPolicy::ref).map(TaskRef::tenantId)
+          .filter(tenant -> !workers.tenantIds().contains(tenant)).findFirst().ifPresent(tenant -> {
+            throw new IllegalArgumentException(
+                "Tenant '%s' of a task is not in understudy.workers.tenant-ids".formatted(tenant));
+          });
+    }
     if (reader != null && tasks != null && (reader.url().isBlank() || reader.model().isBlank())
         && tasks.stream().anyMatch(policy -> !policy.readings().isEmpty())) {
       throw new IllegalArgumentException("Tasks with readings need understudy.reader.url and understudy.reader.model");
@@ -46,11 +54,38 @@ public record UnderstudyProperties(
    */
   static final String NO_VARIABLES = "understudy_no_variables";
 
-  /** Job types Understudy works on. They must match the cluster's global listener and the BPMN. */
+  /**
+   * Job types Understudy works on. They must match the cluster's global listener and the BPMN.
+   *
+   * @param tenantIds the tenants Understudy observes; its client must be assigned to each of them
+   */
   public record Workers(
       @NotBlank @DefaultValue("understudy-capture") String captureJobType,
       @NotBlank @DefaultValue("understudy-route") String routeJobType,
-      @NotBlank @DefaultValue("understudy-read") String readJobType) {}
+      @NotBlank @DefaultValue("understudy-read") String readJobType,
+      @NotEmpty @DefaultValue(TaskRef.DEFAULT_TENANT) List<@NotBlank String> tenantIds) {}
+
+  /**
+   * The GitHub repository that holds the process models, for graduation proposals as pull requests.
+   *
+   * @param apiUrl {@code https://api.github.com}, or {@code https://<host>/api/v3} for GitHub Enterprise Server
+   * @param repository {@code owner/name}; empty turns the feature off
+   * @param directory where the files go; empty for the root
+   * @param token needs write access to contents and pull requests of this one repository
+   */
+  public record Git(
+      @DefaultValue("https://api.github.com") String apiUrl,
+      @DefaultValue("") String repository,
+      @DefaultValue("main") String baseBranch,
+      @DefaultValue("") String directory,
+      @DefaultValue("") String token) {
+
+    /** Never prints the token. */
+    @Override
+    public String toString() {
+      return "Git[apiUrl=%s, repository=%s, baseBranch=%s]".formatted(apiUrl, repository, baseBranch);
+    }
+  }
 
   /**
    * The language model that answers the policies' questions about free text, behind an OpenAI-compatible API.
@@ -83,6 +118,9 @@ public record UnderstudyProperties(
    * @param outcome the variable the person's decision is written to (the label)
    * @param peopleOnly decisions only a person may take, e.g. a rejection; never automated, however certain
    * @param limits bounds for numeric inputs; a case outside them always goes to a person
+   * @param whenMissing what a missing input counts as, by input name; without it a case with a missing input always
+   *     goes to a person
+   * @param tenantId the Camunda tenant of the process; each tenant needs its own policy
    * @param readings inputs a language model reads from free text, by input name
    */
   public record TaskPolicy(
@@ -92,10 +130,13 @@ public record UnderstudyProperties(
       @NotBlank String outcome,
       @DefaultValue List<@NotBlank String> peopleOnly,
       Map<@NotBlank String, @NotNull Range> limits,
-      Map<@NotBlank String, @NotNull @Valid Reading> readings) {
+      Map<@NotBlank String, @NotNull @Valid Reading> readings,
+      Map<@NotBlank String, @NotNull Object> whenMissing,
+      @DefaultValue(TaskRef.DEFAULT_TENANT) String tenantId) {
 
     public TaskPolicy {
       limits = limits == null ? Map.of() : Map.copyOf(limits);
+      whenMissing = whenMissing == null ? Map.of() : Map.copyOf(whenMissing);
       readings = readings == null ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(readings));
       if (inputs != null && inputs.stream().anyMatch(readings::containsKey)) {
         throw new IllegalArgumentException("A reading of %s has the name of an input".formatted(elementId));
@@ -108,7 +149,7 @@ public record UnderstudyProperties(
     }
 
     public TaskRef ref() {
-      return new TaskRef(processId, elementId);
+      return new TaskRef(processId, elementId, tenantId);
     }
   }
 

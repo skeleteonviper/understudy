@@ -173,6 +173,7 @@ public class GraduationService {
         .addResourceBytes(bytes(files, proposal.decisionFile()), proposal.decisionFile())
         .addResourceBytes(bytes(files, proposal.childProcessFile()), proposal.childProcessFile())
         .addResourceBytes(bytes(files, proposal.processFile()), proposal.processFile())
+        .tenantId(task.tenantId())
         .send()
         .join();
     List<DeployedResource> resources = Stream.concat(
@@ -217,7 +218,7 @@ public class GraduationService {
     GraduationSpec spec = new GraduationSpec(
         task, challenger.decisionId(), policy.outcome(), challenger.version(), properties.workers().routeJobType(),
         policy.readings().isEmpty() ? null : properties.workers().readJobType());
-    GraduatedModels models = graduator.rewrite(definitions.latestXml(task.processId()), spec);
+    GraduatedModels models = graduator.rewrite(definitions.latestXml(task), spec);
     DecisionRules rules = DecisionRules.from(challenger.tree());
 
     GraduationProposal proposal = GraduationProposal.of(challenger);
@@ -262,12 +263,12 @@ public class GraduationService {
     }
   }
 
-  private Challenger current(TaskRef task) {
+  Challenger current(TaskRef task) {
     return challengers.current(task)
         .orElseThrow(() -> new NotFoundException("No challenger has been trained for " + task));
   }
 
-  private Map<String, String> storedFiles(GraduationProposal proposal) {
+  Map<String, String> storedFiles(GraduationProposal proposal) {
     Map<String, String> files = proposals.load(proposal.task(), proposal.challengerVersion());
     if (files.isEmpty()) {
       throw new NotFoundException("No graduation has been proposed for challenger v%d of %s"

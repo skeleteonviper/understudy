@@ -28,6 +28,8 @@ import dev.understudy.graduation.GraduationService;
 import dev.understudy.graduation.GraduationService.DeployedResource;
 import dev.understudy.graduation.GraduationService.Deployment;
 import dev.understudy.graduation.GraduationService.Download;
+import dev.understudy.graduation.PullRequestService;
+import dev.understudy.graduation.PullRequestService.PullRequest;
 import dev.understudy.metrics.UnderstudyMetrics;
 import dev.understudy.scorecard.ScorecardService;
 import dev.understudy.scorecard.TaskScorecard;
@@ -68,6 +70,7 @@ class TaskControllerTest {
   @Autowired private ScorecardService scorecards;
   @Autowired private ChallengerService challengers;
   @Autowired private GraduationService graduation;
+  @Autowired private PullRequestService pullRequests;
   @Autowired private MeterRegistry registry;
   private MockMvc mvc;
 
@@ -227,6 +230,14 @@ class TaskControllerTest {
     authorized(post(TASK_PATH + "/demotion").contentType(MediaType.APPLICATION_JSON).content("{"))
         .andExpect(status().isBadRequest());
     verifyNoInteractions(challengers);
+  }
+
+  @Test
+  void pullRequestReturnsItsAddress() throws Exception {
+    when(pullRequests.open(TASK)).thenReturn(new PullRequest("https://git.example/pull/7"));
+    authorized(post(TASK_PATH + "/graduation/pull-request"))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.url").value("https://git.example/pull/7"));
   }
 
   @Test

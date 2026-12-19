@@ -91,7 +91,7 @@ public final class DecisionTreeLearner {
             .distinct().sorted().toList());
       }
     });
-    return new DecisionTree(used, root, usable.size(), familiar, known);
+    return new DecisionTree(used, root, usable.size(), familiar, known, Map.of());
   }
 
   private static Range seenRange(List<Example> examples, String feature) {

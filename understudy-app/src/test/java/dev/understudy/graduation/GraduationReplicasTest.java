@@ -87,7 +87,7 @@ class GraduationReplicasTest {
         Fixtures.properties(),
         Fixtures.metrics());
     ProcessDefinitionSource definitions = mock(ProcessDefinitionSource.class);
-    when(definitions.latestXml(TASK.processId())).thenReturn("<definitions id=\"original\"/>");
+    when(definitions.latestXml(TASK)).thenReturn("<definitions id=\"original\"/>");
     BpmnGraduator graduator = mock(BpmnGraduator.class);
     when(graduator.rewrite(eq("<definitions id=\"original\"/>"), any())).thenAnswer(invocation -> {
       replicas.meet();

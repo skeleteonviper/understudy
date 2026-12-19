@@ -29,6 +29,8 @@ Each entry opts one user task into learning. Understudy reads and stores only th
 | `people-only` | no | Decisions only a person may take, for example `[REJECT]`. Never automated, however certain |
 | `limits` | no | Bounds for numeric inputs, for example `claimAmount: {min: 0, max: 5000}`. A case outside them always goes to a person |
 | `readings` | no | Inputs a language model reads from free text. See [free text](#free-text-understudyreader) |
+| `when-missing` | no | What a missing input counts as, for example `priorClaims: 0`. Without it, a case with a missing input always goes to a person |
+| `tenant-id` | no | Camunda tenant of the process, default `<default>`. The same process in two tenants needs two policies and never shares evidence. The tenant must be listed in `understudy.workers.tenant-ids` |
 
 Default (the demo task):
 
@@ -102,6 +104,20 @@ understudy:
 
 The text is sent to the configured model, so choose one that may see it. Understudy deletes its own copy as soon as the text is read and keeps only the answers. How failures and manipulated texts are handled is explained in [graduation and safety](07-graduation-and-safety.md#free-text-read-by-a-language-model).
 
+## Proposals as pull requests (`understudy.git`)
+
+For teams that deploy process models from a GitHub repository. **Open pull request** on the dashboard commits the proposal to a new branch and opens it for review; nothing is deployed from Understudy.
+
+| Property | Default | Meaning |
+|---|---|---|
+| `repository` | none | `owner/name`; empty turns the feature off |
+| `token` | none | Needs write access to contents and pull requests of this repository only |
+| `base-branch` | `main` | Branch the pull request targets |
+| `directory` | root | Where the files go |
+| `api-url` | `https://api.github.com` | `https://<host>/api/v3` for GitHub Enterprise Server |
+
+The three model files must still be deployed together in one deployment.
+
 ## Graduation and drift (`understudy.graduation`)
 
 | Property | Default | Allowed | Meaning |
@@ -125,6 +141,7 @@ How these are used is explained in [graduation and safety](07-graduation-and-saf
 | `capture-job-type` | `understudy-capture` | Job type of the cluster's global user task listener. Must match the listener's `type`. |
 | `route-job-type` | `understudy-route` | Job type written into the route step of generated BPMN. Changing it does not update processes already graduated. |
 | `read-job-type` | `understudy-read` | Job type of the read step in generated processes of tasks with `readings` |
+| `tenant-ids` | `<default>` | Tenants to observe. Assign Understudy's client to each of them in Camunda |
 
 ## Service settings
 

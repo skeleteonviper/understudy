@@ -24,6 +24,7 @@ public class WorkerConfiguration {
         .jobType(properties.workers().captureJobType())
         .handler(handler)
         .name("understudy-capture")
+        .tenantIds(properties.workers().tenantIds())
         .fetchVariables(properties.capturedVariables())
         .open();
   }
@@ -35,6 +36,7 @@ public class WorkerConfiguration {
         .jobType(properties.workers().routeJobType())
         .handler(handler)
         .name("understudy-route")
+        .tenantIds(properties.workers().tenantIds())
         .fetchVariables(ProcessContract.VARIABLE_RESULT)
         .open();
   }
@@ -47,6 +49,7 @@ public class WorkerConfiguration {
         .handler(handler)
         .timeout(properties.reader().timeout().multipliedBy(2))
         .name("understudy-read")
+        .tenantIds(properties.workers().tenantIds())
         .fetchVariables(properties.textVariables())
         .open();
   }

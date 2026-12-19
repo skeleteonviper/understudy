@@ -88,7 +88,7 @@ class GraduationServiceTest {
     }
     when(challengers.current(TASK)).thenReturn(Optional.of(shadow));
     when(challengers.liveStats(shadow)).thenReturn(new AgreementStats(20, 0, 20, 12, 12));
-    when(definitions.latestXml(TASK.processId())).thenReturn(ORIGINAL_XML);
+    when(definitions.latestXml(TASK)).thenReturn(ORIGINAL_XML);
     when(graduator.rewrite(eq(ORIGINAL_XML), any()))
         .thenReturn(new GraduatedModels(PARENT_XML, GraduationSpec.childProcessId(TASK), CHILD_XML));
   }
@@ -149,7 +149,7 @@ class GraduationServiceTest {
     ArgumentCaptor<GraduationSpec> spec = ArgumentCaptor.forClass(GraduationSpec.class);
     InOrder order = inOrder(challengers, definitions, graduator);
     order.verify(challengers).readiness(shadow);
-    order.verify(definitions).latestXml(TASK.processId());
+    order.verify(definitions).latestXml(TASK);
     order.verify(graduator).rewrite(eq(ORIGINAL_XML), spec.capture());
     order.verify(challengers).markGraduated(shadow);
     assertThat(spec.getValue()).isEqualTo(new GraduationSpec(
@@ -244,6 +244,7 @@ class GraduationServiceTest {
     when(client.newDeployResourceCommand()).thenReturn(command);
     when(command.addResourceBytes(any(), any())).thenReturn(resources);
     when(resources.addResourceBytes(any(), any())).thenReturn(resources);
+    when(resources.tenantId(any())).thenReturn(resources);
     when(resources.send()).thenReturn(future);
     when(future.join()).thenReturn(event);
 
@@ -254,6 +255,7 @@ class GraduationServiceTest {
     order.verify(command).addResourceBytes(content(layout.decisionFile()), eq(layout.decisionFile()));
     order.verify(resources).addResourceBytes(content(layout.childProcessFile()), eq(layout.childProcessFile()));
     order.verify(resources).addResourceBytes(content(layout.processFile()), eq(layout.processFile()));
+    order.verify(resources).tenantId(TaskRef.DEFAULT_TENANT);
     order.verify(resources).send();
     order.verifyNoMoreInteractions();
     assertThat(deployment).isEqualTo(new Deployment(77, List.of(
@@ -280,7 +282,7 @@ class GraduationServiceTest {
         challengers, proposals, definitions, graduator, new DmnExporter(), new GraduationReport(), client,
         new TransactionTemplate(database.transactions()),
         new UnderstudyProperties(defaults.workers(), defaults.tasks(), defaults.learning(),
-            new Graduation(0.9, 0.95, 10, 0.05, 0.9, 10, 0.7, 1, true), defaults.reader()));
+            new Graduation(0.9, 0.95, 10, 0.05, 0.9, 10, 0.7, 1, true), defaults.reader(), defaults.git()));
 
     assertThatThrownBy(() -> strict.deploy(TASK))
         .isInstanceOf(ConflictException.class)

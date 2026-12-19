@@ -62,7 +62,7 @@ class DecisionRulesTest {
 
     DecisionRules rules = DecisionRules.from(new DecisionTree(features, root, 90));
 
-    assertThat(rules.inputs()).containsExactly(new Input("amount", "number", null, null), new Input("vip", "boolean", null, null));
+    assertThat(rules.inputs()).containsExactly(new Input("amount", "number", null, null, null), new Input("vip", "boolean", null, null, null));
     assertThat(rules.rules()).containsExactly(
         new Rule("R1", List.of(DecisionRules.ANY, "true"), "\"APPROVE\"", 0.75, 30),
         new Rule("R2", List.of("< 100", "not(true)"), "\"APPROVE\"", 0.75, 30),
@@ -85,13 +85,13 @@ class DecisionRulesTest {
       "nullable|nullable"
   })
   void quotesUnusualVariableNamesAndKeywordsWithBackticks(String name, String expression) {
-    assertThat(new Input(name, "number", null, null).expression()).isEqualTo(expression);
+    assertThat(new Input(name, "number", null, null, null).expression()).isEqualTo(expression);
   }
 
   @ParameterizedTest
   @CsvSource({"number", "string", "boolean"})
   void missingTestMatchesAnythingThatIsNotOfTheColumnType(String feelType) {
-    assertThat(new Input("x", feelType, null, null).missingTest()).isEqualTo("not(? instance of " + feelType + ")");
+    assertThat(new Input("x", feelType, null, null, null).missingTest()).isEqualTo("not(? instance of " + feelType + ")");
   }
 
   @ParameterizedTest(name = "{0}, {1} -> {2}")
@@ -131,13 +131,19 @@ class DecisionRulesTest {
 
   @Test
   void guardsAgainstValuesOutsideTheFamiliarRange() {
-    assertThat(new Input("amount", "number", new Range(50.0, 9000.5), null).missingTest())
+    assertThat(new Input("amount", "number", new Range(50.0, 9000.5), null, null).missingTest())
         .isEqualTo("not(? instance of number and ? >= 50 and ? <= 9000.5)");
   }
 
   @Test
   void guardsAgainstCategoriesNeverSeen() {
-    assertThat(new Input("type", "string", null, List.of("\"GLASS\"", "\"THEFT\"")).missingTest())
+    assertThat(new Input("type", "string", null, List.of("\"GLASS\"", "\"THEFT\""), null).missingTest())
         .isEqualTo("not(? instance of string and list contains([\"GLASS\", \"THEFT\"], ?))");
+  }
+
+  @Test
+  void aMissingInputCountsAsThePolicysValue() {
+    assertThat(new Input("priorClaims", "number", null, null, "0").expression())
+        .isEqualTo("if priorClaims = null then 0 else priorClaims");
   }
 }

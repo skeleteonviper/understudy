@@ -9,6 +9,7 @@ import dev.understudy.api.TaskController;
 import dev.understudy.challenger.ChallengerService;
 import dev.understudy.config.SecurityConfiguration;
 import dev.understudy.graduation.GraduationService;
+import dev.understudy.graduation.PullRequestService;
 import dev.understudy.metrics.UnderstudyMetrics;
 import dev.understudy.scorecard.ScorecardService;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -42,6 +43,11 @@ public class ApiSlice implements WebMvcConfigurer {
   @Bean
   ChallengerService challengerService() {
     return mock(ChallengerService.class);
+  }
+
+  @Bean
+  PullRequestService pullRequestService() {
+    return mock(PullRequestService.class);
   }
 
   @Bean

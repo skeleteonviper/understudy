@@ -98,7 +98,9 @@ public class CaptureJobHandler implements JobHandler {
    */
   private static TaskRef taskRef(ActivatedJob job) {
     String header = job.getCustomHeaders().get(ProcessContract.HEADER_TASK);
-    return header != null ? TaskRef.parse(header) : new TaskRef(job.getBpmnProcessId(), job.getElementId());
+    return header != null
+        ? TaskRef.parse(header).inTenant(job.getTenantId())
+        : new TaskRef(job.getBpmnProcessId(), job.getElementId(), job.getTenantId());
   }
 
   /** A variable set to null carries no information to learn from, so it counts as absent. */

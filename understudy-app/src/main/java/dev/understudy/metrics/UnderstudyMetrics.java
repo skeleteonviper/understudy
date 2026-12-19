@@ -31,6 +31,7 @@ public class UnderstudyMetrics {
 
   static final String PROCESS = "process";
   static final String ELEMENT = "element";
+  private static final String TENANT = "tenant";
 
   static final String CAPTURE_EVENTS = "understudy.capture.events";
   static final String CAPTURE_FAILURES = "understudy.capture.failures";
@@ -150,11 +151,15 @@ public class UnderstudyMetrics {
 
   /** The task's own tags when it has a policy; a shared value otherwise, so unknown tasks add no series. */
   private Tags task(TaskRef task) {
-    return properties.policy(task).isPresent() ? tags(task) : Tags.of(PROCESS, UNCONFIGURED, ELEMENT, UNCONFIGURED);
+    return properties.policy(task).isPresent() ? tags(task) : tags(UNCONFIGURED, UNCONFIGURED, UNCONFIGURED);
   }
 
   static Tags tags(TaskRef task) {
-    return Tags.of(PROCESS, task.processId(), ELEMENT, task.elementId());
+    return tags(task.processId(), task.elementId(), task.tenantId());
+  }
+
+  private static Tags tags(String process, String element, String tenant) {
+    return Tags.of(PROCESS, process, ELEMENT, element, TENANT, tenant);
   }
 
   private static String name(Enum<?> value) {
