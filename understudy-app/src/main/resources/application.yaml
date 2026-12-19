@@ -58,6 +58,11 @@ understudy:
     model: ${UNDERSTUDY_READER_MODEL:}
     api-key: ${UNDERSTUDY_READER_API_KEY:}
 
+  # Optional: the GitHub repository (owner/name) that graduation proposals are opened in as pull requests.
+  git:
+    repository: ${UNDERSTUDY_GIT_REPOSITORY:}
+    token: ${UNDERSTUDY_GIT_TOKEN:}
+
   graduation:
     min-confidence: 0.9           # a prediction at or above this would be automated
     agreement-threshold: 0.95     # confident shadow predictions must agree with people this often

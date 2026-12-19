@@ -8,8 +8,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import dev.understudy.domain.ConflictException;
 import dev.understudy.domain.NotFoundException;
+import dev.understudy.domain.TaskRef;
 import io.camunda.client.CamundaClient;
 import io.camunda.client.api.CamundaFuture;
 import io.camunda.client.api.fetch.ProcessDefinitionGetXmlRequest;
@@ -24,26 +24,30 @@ import org.mockito.ArgumentCaptor;
 
 class ProcessDefinitionSourceTest {
 
+  private static final TaskRef TASK = new TaskRef("claims", "triage", "emea");
+
   private final CamundaClient client = mock(CamundaClient.class);
   private final ProcessDefinitionSource source = new ProcessDefinitionSource(client);
 
   @Test
   @SuppressWarnings("unchecked")
   void readsTheXmlOfTheLatestVersion() {
-    ProcessDefinitionSearchRequest search = searchReturns(definition(42, "<default>"));
+    ProcessDefinitionSearchRequest search = searchReturns(definition(42));
     ProcessDefinitionGetXmlRequest xml = mock(ProcessDefinitionGetXmlRequest.class);
     when(client.newProcessDefinitionGetXmlRequest(42)).thenReturn(xml);
     CamundaFuture<String> answer = future("<definitions/>");
     when(xml.send()).thenReturn(answer);
 
-    assertThat(source.latestXml("claims")).isEqualTo("<definitions/>");
+    assertThat(source.latestXml(TASK)).isEqualTo("<definitions/>");
 
     ArgumentCaptor<Consumer<ProcessDefinitionFilter>> filter = ArgumentCaptor.forClass(Consumer.class);
     verify(search).filter(filter.capture());
     ProcessDefinitionFilter applied = mock(ProcessDefinitionFilter.class);
     when(applied.processDefinitionId("claims")).thenReturn(applied);
+    when(applied.tenantId("emea")).thenReturn(applied);
     filter.getValue().accept(applied);
     verify(applied).processDefinitionId("claims");
+    verify(applied).tenantId("emea");
     verify(applied).isLatestVersion(true);
     verifyNoMoreInteractions(applied);
   }
@@ -52,20 +56,9 @@ class ProcessDefinitionSourceTest {
   void aProcessThatIsNotDeployedIsNotFound() {
     searchReturns();
 
-    assertThatThrownBy(() -> source.latestXml("claims"))
+    assertThatThrownBy(() -> source.latestXml(TASK))
         .isInstanceOf(NotFoundException.class)
-        .hasMessage("Process 'claims' is not deployed to the Camunda cluster");
-  }
-
-  @Test
-  void refusesToChooseBetweenTenants() {
-    searchReturns(definition(1, "emea"), definition(2, "apac"));
-
-    assertThatThrownBy(() -> source.latestXml("claims"))
-        .isInstanceOf(ConflictException.class)
-        .extracting(e -> ((ConflictException) e).reasons().getFirst())
-        .asString()
-        .contains("[emea, apac]");
+        .hasMessage("Process 'claims' is not deployed to the Camunda cluster for tenant emea");
   }
 
   @SuppressWarnings("unchecked")
@@ -80,10 +73,9 @@ class ProcessDefinitionSourceTest {
     return search;
   }
 
-  private static ProcessDefinition definition(long key, String tenant) {
+  private static ProcessDefinition definition(long key) {
     ProcessDefinition definition = mock(ProcessDefinition.class);
     when(definition.getProcessDefinitionKey()).thenReturn(key);
-    when(definition.getTenantId()).thenReturn(tenant);
     return definition;
   }
 

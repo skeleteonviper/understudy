@@ -130,7 +130,10 @@ class DmnExporterParityTest {
   void brokerDecidesExactlyLikeTheTree(Case testCase) {
     Scenario scenario = testCase.scenario();
     List<Example> history = scenario.examples(HISTORY_SIZE, testCase.seed());
-    DecisionTree tree = testCase.learner().fit(history, scenario.featureNames());
+    DecisionTree learned = testCase.learner().fit(history, scenario.featureNames());
+    Map<String, Object> first = history.getFirst().features();
+    DecisionTree tree = testCase.seed() % 2 == 0 || first.isEmpty()
+        ? learned : learned.whenMissing(Map.of(scenario.featureNames().getFirst(), first.get(scenario.featureNames().getFirst())));
     BrokerDmnEngine broker = BrokerDmnEngine.deploy(EXPORTER.export(DecisionRules.from(tree), DECISION_ID, scenario.name()));
 
     List<Map<String, Object>> inputs = new ArrayList<>(history.stream().map(Example::features).toList());
@@ -200,7 +203,7 @@ class DmnExporterParityTest {
   private static String firstUnusableInput(DecisionTree tree, Map<String, Object> variables) {
     return tree.features().entrySet().stream()
         .filter(feature -> {
-          Object value = variables.get(feature.getKey());
+          Object value = DecisionTree.filled(variables, tree.whenMissing()).get(feature.getKey());
           Range familiar = tree.familiar().get(feature.getKey());
           List<String> known = tree.known().get(feature.getKey());
           return !feature.getValue().accepts(value)

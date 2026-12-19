@@ -7,6 +7,8 @@ import dev.understudy.graduation.GraduationProposal;
 import dev.understudy.graduation.GraduationService;
 import dev.understudy.graduation.GraduationService.Deployment;
 import dev.understudy.graduation.GraduationService.Download;
+import dev.understudy.graduation.PullRequestService;
+import dev.understudy.graduation.PullRequestService.PullRequest;
 import dev.understudy.metrics.UnderstudyMetrics;
 import dev.understudy.metrics.UnderstudyMetrics.Demotion;
 import dev.understudy.scorecard.ScorecardService;
@@ -45,16 +47,19 @@ public class TaskController {
   private final ScorecardService scorecards;
   private final ChallengerService challengers;
   private final GraduationService graduation;
+  private final PullRequestService pullRequests;
   private final UnderstudyMetrics metrics;
 
   public TaskController(
       ScorecardService scorecards,
       ChallengerService challengers,
       GraduationService graduation,
+      PullRequestService pullRequests,
       UnderstudyMetrics metrics) {
     this.scorecards = scorecards;
     this.challengers = challengers;
     this.graduation = graduation;
+    this.pullRequests = pullRequests;
     this.metrics = metrics;
   }
 
@@ -95,6 +100,13 @@ public class TaskController {
   @GetMapping("/{task}/graduation.zip")
   public ResponseEntity<byte[]> graduationArchive(@PathVariable String task) {
     return attachment(graduation.archive(TaskRef.parse(task)), ZIP);
+  }
+
+  /** Opens the proposal as a pull request in the configured GitHub repository, instead of deploying it from here. */
+  @PostMapping("/{task}/graduation/pull-request")
+  @ResponseStatus(HttpStatus.CREATED)
+  public PullRequest pullRequest(@PathVariable String task) {
+    return pullRequests.open(TaskRef.parse(task));
   }
 
   @PostMapping("/{task}/graduation/deployment")

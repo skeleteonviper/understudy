@@ -281,6 +281,10 @@ Response `200`, `application/zip`, file name `understudy-evidence-<slug>-v<versi
 
 The pack names the people who decided (`decidedBy`), so treat it as personal data. Challengers trained before v0.2 have no status history before their next status change.
 
+## POST /api/tasks/{task}/graduation/pull-request
+
+Opens the stored proposal as a pull request in the repository set with `understudy.git`. Response `201`: `{"url": "..."}`. `404` without a challenger or proposal; `409` when no repository is configured or GitHub refuses a step, for example because this version's branch already exists.
+
 ## POST /api/tasks/{task}/graduation/deployment
 
 Deploys the DMN decision, the child process and the rewritten process **in one deployment**, from the stored proposal of the current graduated challenger. Use it after reviewing the proposal, or deploy the same three files with your own pipeline instead.

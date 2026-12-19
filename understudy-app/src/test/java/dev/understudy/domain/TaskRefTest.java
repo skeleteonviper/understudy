@@ -21,9 +21,19 @@ class TaskRefTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"", "noSeparator", ":task", "process:", "a:b:c", " :task", "process: "})
+  @ValueSource(strings = {"", "noSeparator", ":task", "process:", "a:b:", "a:b:c:d", " :task", "process: "})
   void rejectsMalformedReferences(String value) {
     assertThatIllegalArgumentException().isThrownBy(() -> TaskRef.parse(value));
+  }
+
+  @Test
+  void namesOnlyATenantOtherThanTheDefault() {
+    TaskRef emea = TaskRef.parse("claims:triage:emea");
+
+    assertThat(emea).isEqualTo(new TaskRef("claims", "triage", "emea"));
+    assertThat(emea.toString()).isEqualTo("claims:triage:emea");
+    assertThat(new TaskRef("claims", "triage", null)).isEqualTo(TaskRef.parse("claims:triage"));
+    assertThat(emea.inTenant("apac")).isNotEqualTo(emea);
   }
 
   @Test

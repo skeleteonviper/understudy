@@ -120,7 +120,9 @@ public class ChallengerService {
 
   private Learned learn(TaskRef task, TaskPolicy policy) {
     Learning learning = properties.learning();
-    List<Example> examples = observations.decidedExamples(task);
+    List<Example> examples = observations.decidedExamples(task).stream()
+        .map(example -> new Example(DecisionTree.filled(example.features(), policy.whenMissing()), example.label()))
+        .toList();
     if (examples.size() < learning.minTrainingDecisions()) {
       throw new ConflictException("%s has %d decided tasks; training needs at least %d"
           .formatted(task, examples.size(), learning.minTrainingDecisions()));
@@ -130,7 +132,8 @@ public class ChallengerService {
       Backtest backtest = Backtest.run(
           learner, examples, policy.features(), policy.limits(), learning.holdoutFraction(),
           properties.graduation().minConfidence());
-      return new Learned(learner.fit(examples, policy.features(), policy.limits()), backtest, examples.size());
+      DecisionTree tree = learner.fit(examples, policy.features(), policy.limits()).whenMissing(policy.whenMissing());
+      return new Learned(tree, backtest, examples.size());
     } catch (IllegalArgumentException unlearnable) {
       throw new ConflictException("Cannot learn a challenger for %s: %s".formatted(task, unlearnable.getMessage()));
     }

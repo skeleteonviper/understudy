@@ -199,6 +199,18 @@ class DecisionTreeLearnerTest {
   }
 
   @Test
+  void aMissingInputAbstainsUnlessItCountsAsAValue() {
+    DecisionTree tree = new DecisionTree(
+        Map.of("claims", FeatureType.NUMBER),
+        new Node.Split("claims", new DecisionTree.Condition.LessThan(1),
+            new Node.Leaf("R1", "\"A\"", 9, 0.9), new Node.Leaf("R2", "\"B\"", 9, 0.9)), 18);
+
+    assertThat(tree.predict(Map.of())).isEmpty();
+    assertThat(tree.whenMissing(Map.of("claims", 0, "unused", 1)).predict(Map.of())).get()
+        .extracting(DecisionTree.Verdict::ruleId).isEqualTo("R1");
+  }
+
+  @Test
   void abstainsOutsideTheSeenRangeAndThePolicyLimits() {
     List<Example> examples = IntStream.rangeClosed(1, 40)
         .mapToObj(i -> new Example(Map.of("amount", i * 100, "age", i), i <= 20 ? "\"A\"" : "\"B\""))

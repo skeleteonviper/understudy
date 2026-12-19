@@ -35,7 +35,8 @@ public class ReadJobHandler implements JobHandler {
 
   @Override
   public void handle(JobClient client, ActivatedJob job) {
-    TaskRef task = TaskRef.parse(job.getCustomHeaders().getOrDefault(ProcessContract.HEADER_TASK, ""));
+    TaskRef task = TaskRef.parse(job.getCustomHeaders().getOrDefault(ProcessContract.HEADER_TASK, ""))
+        .inTenant(job.getTenantId());
     Map<String, Reading> readings = properties.policy(task).map(TaskPolicy::readings).orElse(Map.of());
     Map<String, Object> answers = new HashMap<>();
     readings.keySet().forEach(name -> answers.put(name, null));
