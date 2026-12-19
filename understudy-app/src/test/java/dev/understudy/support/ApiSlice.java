@@ -9,7 +9,10 @@ import dev.understudy.api.TaskController;
 import dev.understudy.challenger.ChallengerService;
 import dev.understudy.config.SecurityConfiguration;
 import dev.understudy.graduation.GraduationService;
+import dev.understudy.metrics.UnderstudyMetrics;
 import dev.understudy.scorecard.ScorecardService;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -44,6 +47,16 @@ public class ApiSlice implements WebMvcConfigurer {
   @Bean
   GraduationService graduationService() {
     return mock(GraduationService.class);
+  }
+
+  @Bean
+  MeterRegistry meterRegistry() {
+    return new SimpleMeterRegistry();
+  }
+
+  @Bean
+  UnderstudyMetrics metrics(MeterRegistry registry) {
+    return Fixtures.metrics(registry);
   }
 
   /** The dashboard, served as Spring Boot serves {@code classpath:/static/}. */

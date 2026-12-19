@@ -14,6 +14,9 @@ import org.springframework.stereotype.Component;
  * Trains a task's first challenger as soon as enough people have decided it, so shadow mode
  * starts without anyone having to remember to train. Later versions are only trained on request:
  * replacing a challenger that is gathering evidence would reset that evidence.
+ *
+ * <p>Every replica runs this schedule. {@link ChallengerService#trainFirst} lets the database decide
+ * which one trains a task, so replicas need no coordination of their own.
  */
 @Component
 public class TrainingScheduler {
@@ -38,8 +41,9 @@ public class TrainingScheduler {
       TaskRef task = policy.ref();
       try {
         if (challengers.current(task).isEmpty()
-            && observations.countDecided(task) >= properties.learning().minTrainingDecisions()) {
-          challengers.train(task);
+            && observations.countDecided(task) >= properties.learning().minTrainingDecisions()
+            && challengers.trainFirst(task).isEmpty()) {
+          log.debug("The first challenger of {} was trained by another replica", task);
         }
       } catch (ConflictException notTrainable) {
         log.warn("Could not train the first challenger of {}: {}", task, notTrainable.getMessage());

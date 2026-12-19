@@ -6,7 +6,12 @@ import dev.understudy.config.UnderstudyProperties;
 import dev.understudy.config.UnderstudyProperties.Graduation;
 import dev.understudy.domain.ConflictException;
 import dev.understudy.domain.TaskRef;
+import dev.understudy.learning.DecisionTree.Verdict;
+import dev.understudy.metrics.UnderstudyMetrics;
+import dev.understudy.metrics.UnderstudyMetrics.Demotion;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -28,17 +33,27 @@ public class ShadowService {
   private final ChallengerService challengers;
   private final PredictionRepository predictions;
   private final UnderstudyProperties properties;
+  private final UnderstudyMetrics metrics;
 
-  public ShadowService(ChallengerService challengers, PredictionRepository predictions, UnderstudyProperties properties) {
+  public ShadowService(
+      ChallengerService challengers,
+      PredictionRepository predictions,
+      UnderstudyProperties properties,
+      UnderstudyMetrics metrics) {
     this.challengers = challengers;
     this.predictions = predictions;
     this.properties = properties;
+    this.metrics = metrics;
   }
 
   /** Records what the current challenger, if any, would decide for a newly created task. */
   public void predict(TaskRef task, long userTaskKey, Map<String, Object> inputs) {
-    challengers.current(task)
-        .ifPresent(challenger -> predictions.save(userTaskKey, challenger.id(), challenger.tree().predict(inputs)));
+    challengers.current(task).ifPresent(challenger -> {
+      Optional<Verdict> verdict = challenger.tree().predict(inputs);
+      if (predictions.save(userTaskKey, challenger.id(), verdict)) {
+        metrics.predicted(task, verdict);
+      }
+    });
   }
 
   /**
@@ -48,9 +63,11 @@ public class ShadowService {
    * @param outcome the person's decision as a {@link dev.understudy.domain.Literal}
    */
   public void score(TaskRef task, long userTaskKey, String outcome) {
-    if (predictions.score(userTaskKey, outcome) == 0) {
+    List<ScoredPrediction> scored = predictions.score(userTaskKey, outcome);
+    if (scored.isEmpty()) {
       return;
     }
+    scored.forEach(prediction -> metrics.scored(task, prediction));
     challengers.current(task)
         .filter(challenger -> challenger.status() == ChallengerStatus.GRADUATED)
         .ifPresent(this::demoteIfDrifting);
@@ -68,6 +85,7 @@ public class ShadowService {
       challengers.demote(challenger.task(),
           "drift: agreement on the last %d audited decisions was %s, below the %s demotion threshold"
               .formatted(recent.confident(), percent(recent.confidentAgreement()), percent(graduation.demotionThreshold())));
+      metrics.demoted(challenger.task(), Demotion.DRIFT);
     } catch (ConflictException statusChangedMeanwhile) {
       // Another node demoted or retrained it first; its status change wins and nothing is lost.
       log.info("Drift demotion of {} skipped: {}", challenger.task(), statusChangedMeanwhile.getMessage());

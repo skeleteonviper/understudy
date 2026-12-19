@@ -9,6 +9,7 @@ import dev.understudy.challenger.ChallengerService;
 import dev.understudy.challenger.ChallengerStatus;
 import dev.understudy.config.UnderstudyProperties;
 import dev.understudy.domain.TaskRef;
+import dev.understudy.metrics.UnderstudyMetrics;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
@@ -33,19 +34,29 @@ public class RoutingService {
   private final ChallengerService challengers;
   private final RoutingRepository routings;
   private final UnderstudyProperties properties;
+  private final UnderstudyMetrics metrics;
   private final RandomGenerator random;
 
   /** {@link Random} is thread-safe, which matters because job workers handle jobs concurrently. */
   @Autowired
-  public RoutingService(ChallengerService challengers, RoutingRepository routings, UnderstudyProperties properties) {
-    this(challengers, routings, properties, new Random());
+  public RoutingService(
+      ChallengerService challengers,
+      RoutingRepository routings,
+      UnderstudyProperties properties,
+      UnderstudyMetrics metrics) {
+    this(challengers, routings, properties, metrics, new Random());
   }
 
   RoutingService(
-      ChallengerService challengers, RoutingRepository routings, UnderstudyProperties properties, RandomGenerator random) {
+      ChallengerService challengers,
+      RoutingRepository routings,
+      UnderstudyProperties properties,
+      UnderstudyMetrics metrics,
+      RandomGenerator random) {
     this.challengers = challengers;
     this.routings = routings;
     this.properties = properties;
+    this.metrics = metrics;
     this.random = random;
   }
 
@@ -57,6 +68,7 @@ public class RoutingService {
   public RouteDecision route(TaskRef task, int challengerVersion, long processInstanceKey, Object understudyResult) {
     RouteDecision decision = decide(task, challengerVersion, understudyResult);
     routings.insert(task, challengerVersion, processInstanceKey, decision);
+    metrics.routed(task, decision);
     log.debug("Routed process instance {} of {} to {}: {}", processInstanceKey, task, decision.route(), decision.reason());
     return decision;
   }
@@ -68,30 +80,31 @@ public class RoutingService {
   private RouteDecision decide(TaskRef task, int challengerVersion, Object understudyResult) {
     Optional<Challenger> current = challengers.current(task);
     if (current.isEmpty()) {
-      return RouteDecision.human("no challenger", null);
+      return new RouteDecision(RouteCause.NO_CHALLENGER, "no challenger", null);
     }
     Challenger challenger = current.get();
     if (challenger.version() != challengerVersion) {
-      return RouteDecision.human(
+      return new RouteDecision(RouteCause.STALE_PROCESS,
           "process built from v%d, current challenger is v%d".formatted(challengerVersion, challenger.version()), null);
     }
     if (challenger.status() != ChallengerStatus.GRADUATED) {
-      return RouteDecision.human("challenger v%d is %s".formatted(challenger.version(), challenger.status()), null);
+      return new RouteDecision(RouteCause.NOT_GRADUATED,
+          "challenger v%d is %s".formatted(challenger.version(), challenger.status()), null);
     }
     if (!(understudyResult instanceof Map<?, ?> result)) {
-      return RouteDecision.human("no challenger result", null);
+      return new RouteDecision(RouteCause.NO_RESULT, "no challenger result", null);
     }
     Double confidence = result.get(OUTPUT_CONFIDENCE) instanceof Number number ? number.doubleValue() : null;
     if (result.get(OUTPUT_DECISION) == null) {
-      return RouteDecision.human("challenger abstained: " + result.get(OUTPUT_RULE), confidence);
+      return new RouteDecision(RouteCause.ABSTAINED, "challenger abstained: " + result.get(OUTPUT_RULE), confidence);
     }
     double minConfidence = properties.graduation().minConfidence();
     if (confidence == null || confidence < minConfidence) {
-      return RouteDecision.human("confidence below %s".formatted(minConfidence), confidence);
+      return new RouteDecision(RouteCause.LOW_CONFIDENCE, "confidence below %s".formatted(minConfidence), confidence);
     }
     if (random.nextDouble() < properties.graduation().humanSampleRate()) {
-      return RouteDecision.human("audit sample", confidence);
+      return new RouteDecision(RouteCause.AUDIT_SAMPLE, "audit sample", confidence);
     }
-    return new RouteDecision(Route.AUTO, "confident, rule " + result.get(OUTPUT_RULE), confidence);
+    return new RouteDecision(RouteCause.CONFIDENT, "confident, rule " + result.get(OUTPUT_RULE), confidence);
   }
 }

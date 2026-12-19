@@ -27,6 +27,7 @@ import dev.understudy.graduation.GraduationService;
 import dev.understudy.graduation.GraduationService.DeployedResource;
 import dev.understudy.graduation.GraduationService.Deployment;
 import dev.understudy.graduation.GraduationService.Download;
+import dev.understudy.metrics.UnderstudyMetrics;
 import dev.understudy.scorecard.ScorecardService;
 import dev.understudy.scorecard.TaskScorecard;
 import dev.understudy.scorecard.TaskScorecard.Agreement;
@@ -37,6 +38,7 @@ import dev.understudy.scorecard.TaskScorecard.Volume;
 import dev.understudy.support.ApiSlice;
 import dev.understudy.support.Fixtures;
 import io.camunda.client.api.command.ClientException;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -65,11 +67,13 @@ class TaskControllerTest {
   @Autowired private ScorecardService scorecards;
   @Autowired private ChallengerService challengers;
   @Autowired private GraduationService graduation;
+  @Autowired private MeterRegistry registry;
   private MockMvc mvc;
 
   @BeforeEach
   void mockMvc() {
     reset(scorecards, challengers, graduation);
+    registry.clear();
     mvc = ApiSlice.mockMvc(context);
   }
 
@@ -124,6 +128,8 @@ class TaskControllerTest {
   void healthProbeNeedsNoCredentialsButOtherEndpointsDo() throws Exception {
     mvc.perform(get("/actuator/health")).andExpect(status().is(not(401)));
     mvc.perform(get("/actuator/info")).andExpect(status().isUnauthorized());
+    mvc.perform(get("/actuator/prometheus")).andExpect(status().isUnauthorized());
+    mvc.perform(get("/actuator/metrics")).andExpect(status().isUnauthorized());
   }
 
   @Test
@@ -160,7 +166,7 @@ class TaskControllerTest {
 
     authorized(post(TASK_PATH + "/graduation"))
         .andExpect(status().isCreated())
-        .andExpect(jsonPath("$.directory").value(TASK.slug() + "/v1"))
+        .andExpect(jsonPath("$.challengerVersion").value(1))
         .andExpect(jsonPath("$.decisionFile").value("understudy_" + TASK.slug() + ".dmn"))
         .andExpect(jsonPath("$.processFile").value("claim-triage.bpmn"))
         .andExpect(jsonPath("$.reportFile").value("GRADUATION.md"));
@@ -192,6 +198,7 @@ class TaskControllerTest {
         .andExpect(jsonPath("$.deploymentKey").value(42))
         .andExpect(jsonPath("$.resources[1].id").value("claim-triage"))
         .andExpect(jsonPath("$.resources[1].version").value(3));
+    assertThat(registry.get("understudy.deployments").counter().count()).isEqualTo(1);
   }
 
   @Test
@@ -203,6 +210,7 @@ class TaskControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status").value("DEMOTED"));
     verify(challengers).demote(TASK, "wrong on glass claims");
+    assertThat(registry.get("understudy.demotions").tag("trigger", "manual").counter().count()).isEqualTo(1);
   }
 
   @Test

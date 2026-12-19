@@ -32,7 +32,7 @@ The **backtest** (computed at training on the newest `holdout-fraction` [0.2] of
 | Confident predictions checked against people ≥ `min-shadow-decisions` | 50 | `needs N more confident shadow decisions (X of M)` |
 | Confident agreement ≥ `agreement-threshold` | 95% | `confident agreement A is below the T threshold` |
 
-The same rules drive the dashboard's **Ready** stage, so the dashboard cannot show a task as ready that the API would refuse. Readiness is checked again inside the status change, so two simultaneous requests cannot both graduate.
+The same rules drive the dashboard's **Ready** stage, so the dashboard cannot show a task as ready that the API would refuse. Readiness is checked again inside the status change, and the status change only succeeds from the status the request saw, so two simultaneous requests cannot both graduate, even on different replicas.
 
 Retraining starts the evidence from zero: a new version has no shadow predictions yet.
 
@@ -45,8 +45,7 @@ Retraining starts the evidence from zero: a new version has no shadow prediction
 1. Reads the **latest deployed** version of the process from the cluster.
 2. Rewrites it: the user task becomes a call activity with the same id (see [architecture](04-architecture.md#parent-process-the-call-activity-swap)).
 3. Generates the child process and the DMN table.
-4. Writes everything, with `GRADUATION.md`, to `<output-dir>/<slug>/v<version>/` in one atomic rename.
-5. Marks the challenger `GRADUATED`.
+4. Marks the challenger `GRADUATED` and stores everything, with `GRADUATION.md`, in the database as the proposal of that challenger version, in one transaction. Either both happen or neither does.
 
 Nothing is deployed in this step. Running processes are unchanged, because no deployed process has a route step for this challenger yet.
 
@@ -138,8 +137,8 @@ Because routing checks the challenger version in the process against the current
 A demoted challenger can be graduated again once it meets the readiness rules.
 
 - Fresh evidence is required. Besides the usual rules, the last `drift-window` confident decisions (all made after the drift that demoted it, since people decide every case while it is demoted) must reach `agreement-threshold`. Until they do, readiness lists a `demoted: ...` blocker.
-- Graduating again does not rewrite the process. The deployed child process routes by challenger version, so lifting the demotion is enough: cases go to the challenger again from the next one, without a new deployment. The proposal files written the first time stay as they are.
-- If the proposal folder is missing on the replica that handles the request, a fresh proposal is written instead. That needs the user task in the latest deployed process, so if the graduated version is deployed, redeploy the original process first.
+- Graduating again does not rewrite the process. The deployed child process routes by challenger version, so lifting the demotion is enough: cases go to the challenger again from the next one, without a new deployment. The proposal stored the first time stays as it is: a version's proposal is written once and never replaced.
+- If no proposal is stored for the version (it was graduated by a version of Understudy that wrote proposals to disk), a fresh proposal is generated instead. That needs the user task in the latest deployed process, so if the graduated version is deployed, redeploy the original process first.
 
 ## Limitations of v0.1
 
@@ -153,4 +152,3 @@ A demoted challenger can be graduated again once it meets the readiness rules.
 - **Camunda user tasks only.** Only user tasks implemented as Camunda user tasks (`zeebe:userTask`) are observed and can graduate. Job worker-based user tasks are not.
 - **Linked or external forms only.** A user task with an embedded form (`camunda-forms:bpmn:`) cannot graduate, because the form lives in the parent process and cannot move to the child. Deploy the form and link it by `formId`. A linked form bound with `bindingType="deployment"` is refused too, because the form is not part of the deployment that holds the child process: bind it as `latest` (the default) or by `versionTag`.
 - **One tenant per process.** Graduation refuses a process deployed to several tenants.
-- **Graduation files are local.** They are written to the replica that handled the request. See [scaling](04-architecture.md#scaling-and-production).

@@ -77,8 +77,6 @@ services:
       CAMUNDA_GRPC_ADDRESS: http://orchestration:26500
       UNDERSTUDY_USER: ${UNDERSTUDY_USER:-understudy}
       UNDERSTUDY_PASSWORD: ${UNDERSTUDY_PASSWORD:-understudy}
-      # Keep generated BPMN/DMN next to the database, in the persistent volume.
-      UNDERSTUDY_OUTPUTDIR: /app/data/output
     volumes:
       - understudy-data:/app/data
     restart: on-failure

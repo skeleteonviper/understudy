@@ -80,7 +80,7 @@ An account without a role gets `"roles": []` and `403` everywhere else.
 - A `POST` that a browser marks as cross-site (`Sec-Fetch-Site` other than `same-origin` or `none`) is refused with `403 Forbidden`. Clients that are not browsers, such as curl or a CI job, send no such header and are not affected.
 - Mode `basic` creates no session and sets no cookie; send credentials with every request.
 - Mode `oidc`: a signed-in browser session must send the CSRF token with every `POST`. Understudy sets it in the `XSRF-TOKEN` cookie; send its value in the `X-XSRF-TOKEN` header (the dashboard does this). Requests with a bearer token need no CSRF token and create no session.
-- Public without login: `/actuator/health` only. The dashboard needs a signed-in account, and its API calls reuse that sign-in.
+- Public without login: `/actuator/health` only. The metrics endpoints need `VIEWER` (see [operations](09-operations.md)). The dashboard needs a signed-in account, and its API calls reuse that sign-in.
 
 Use HTTPS in front of Understudy (a reverse proxy or ingress) outside localhost: Basic auth sends the password with every request, and the session cookie and tokens of mode `oidc` must not travel in clear text either.
 ## GET /api/tasks
@@ -103,7 +103,7 @@ Response `200` (example, one task, values shortened):
     "challenger": {
       "version": 1,
       "status": "SHADOW",
-      "statusReason": null,
+      "statusReason": "trained on 62 decisions",
       "trainedOn": 62,
       "rules": 7,
       "features": ["claimAmount", "claimType", "customerTier", "priorClaims"],
@@ -218,7 +218,7 @@ Response `200`, `application/xml`, `Content-Disposition: attachment; filename="u
 
 ## POST /api/tasks/{task}/graduation
 
-Checks readiness, reads the latest deployed version of the process from the cluster, and writes the proposal to `<output-dir>/<slug>/v<version>/`: rewritten process, child process, DMN and `GRADUATION.md`. Then marks the challenger `GRADUATED`. **Nothing is deployed.**
+Checks readiness, reads the latest deployed version of the process from the cluster and generates the proposal: rewritten process, child process, DMN and `GRADUATION.md`. Then, in one transaction, marks the challenger `GRADUATED` and stores the proposal in the database, where every replica finds it. **Nothing is deployed.**
 
 ```bash
 curl -u understudy:understudy -X POST http://localhost:8090/api/tasks/claim-triage:triage-claim/graduation
@@ -230,7 +230,6 @@ Response `201`:
 {
   "task": { "processId": "claim-triage", "elementId": "triage-claim" },
   "challengerVersion": 1,
-  "directory": "claim_triage__triage_claim/v1",
   "processFile": "claim-triage.bpmn",
   "childProcessFile": "understudy_process_claim_triage__triage_claim.bpmn",
   "decisionFile": "understudy_claim_triage__triage_claim.dmn",
@@ -261,12 +260,29 @@ Response `200`, `application/zip`, file name `understudy-<slug>-v<version>.zip`.
 
 | Status | When |
 |---|---|
-| 404 | No challenger, or no proposal was generated for the current version |
-| 409 | Files of the proposal are missing (the `reasons` name them); demote and graduate again |
+| 404 | No challenger, or no proposal was stored for the current version |
+
+## GET /api/tasks/{task}/evidence.zip
+
+Everything an auditor needs about one challenger, as one archive: a `README.md` explaining each file, `GRADUATION.md` (once graduated), the DMN decision, the backtest, every prediction with the person's decision, every disagreement, the routing audit trail, and every status change with its reason. Lists are JSON Lines. Inputs are only the allow-listed ones.
+
+`?version=2` selects a version, retired or not; without it the current challenger is used.
+
+```bash
+curl -u understudy:understudy -OJ http://localhost:8090/api/tasks/claim-triage:triage-claim/evidence.zip
+```
+
+Response `200`, `application/zip`, file name `understudy-evidence-<slug>-v<version>.zip`.
+
+| Status | When |
+|---|---|
+| 404 | No challenger, or no such version |
+
+The pack names the people who decided (`decidedBy`), so treat it as personal data. Challengers trained before v0.2 have no status history before their next status change.
 
 ## POST /api/tasks/{task}/graduation/deployment
 
-Deploys the DMN decision, the child process and the rewritten process **in one deployment**, from the files of the current graduated challenger. Use it after reviewing the proposal, or deploy the same three files with your own pipeline instead.
+Deploys the DMN decision, the child process and the rewritten process **in one deployment**, from the stored proposal of the current graduated challenger. Use it after reviewing the proposal, or deploy the same three files with your own pipeline instead.
 
 ```bash
 curl -u understudy:understudy -X POST http://localhost:8090/api/tasks/claim-triage:triage-claim/graduation/deployment
@@ -287,8 +303,8 @@ Response `201`:
 
 | Status | When |
 |---|---|
-| 404 | No challenger |
-| 409 | The challenger is not `GRADUATED`; proposal files are missing |
+| 404 | No challenger, or no proposal was stored for it |
+| 409 | The challenger is not `GRADUATED`; files of the proposal are missing (the `reasons` name them) |
 | 502 | The cluster could not be reached or rejected the deployment |
 
 ## POST /api/tasks/{task}/demotion

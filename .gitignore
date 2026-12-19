@@ -4,7 +4,6 @@ target-*/
 
 # Runtime data written by Understudy and the local H2 databases
 data/
-understudy-output/
 *.mv.db
 *.trace.db
 

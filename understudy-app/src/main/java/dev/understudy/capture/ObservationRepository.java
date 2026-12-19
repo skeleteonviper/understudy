@@ -7,7 +7,6 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import tools.jackson.core.type.TypeReference;
@@ -27,22 +26,22 @@ public class ObservationRepository {
     this.json = json;
   }
 
-  /** Records a newly created task. Returns false when it was already recorded. */
+  /**
+   * Records a newly created task. Returns false when it was already recorded. A redelivered job may
+   * run on another node at the same time; the duplicate insert then does nothing instead of failing,
+   * which on PostgreSQL would abort the whole capture transaction.
+   */
   public boolean open(TaskEvent event, Map<String, Object> inputs) {
-    try {
-      jdbc.sql("""
-              INSERT INTO observation (user_task_key, task_ref, process_instance_key, status, inputs, created_at)
-              VALUES (:key, :task, :instance, 'OPEN', :inputs, :at)""")
-          .param("key", event.userTaskKey())
-          .param("task", event.task().toString())
-          .param("instance", event.processInstanceKey())
-          .param("inputs", inputs.isEmpty() ? null : json.writeValueAsString(inputs))
-          .param("at", Timestamp.from(event.occurredAt()))
-          .update();
-      return true;
-    } catch (DuplicateKeyException redelivered) {
-      return false;
-    }
+    return jdbc.sql("""
+            INSERT INTO observation (user_task_key, task_ref, process_instance_key, status, inputs, created_at)
+            VALUES (:key, :task, :instance, 'OPEN', :inputs, :at)
+            ON CONFLICT DO NOTHING""")
+        .param("key", event.userTaskKey())
+        .param("task", event.task().toString())
+        .param("instance", event.processInstanceKey())
+        .param("inputs", inputs.isEmpty() ? null : json.writeValueAsString(inputs))
+        .param("at", Timestamp.from(event.occurredAt()))
+        .update() == 1;
   }
 
   /**

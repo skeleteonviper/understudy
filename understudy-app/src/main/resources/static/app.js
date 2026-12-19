@@ -427,6 +427,8 @@ function actionBar(detail) {
       actionButton('graduate', 'Graduate', viewer || !graduatable, () => graduate(id, challenger), 'primary'),
       actionButton('proposal', 'Download proposal', !hasProposal,
         () => download(taskPath(id, '/graduation.zip'), 'Graduation proposal downloaded.')),
+      actionButton('evidence', 'Download evidence', !challenger,
+        () => download(taskPath(id, '/evidence.zip'), 'Evidence pack downloaded.')),
       actionButton('deploy', 'Deploy', viewer || !graduated, () => deploy(id, challenger)),
       actionButton('demote', 'Demote', viewer || !graduated, () => demote(id, challenger), 'danger')),
     viewer ? h('p', { class: 'hint' },
@@ -491,7 +493,7 @@ async function graduate(id, challenger) {
     return null;
   }
   const proposal = await (await api(taskPath(id, '/graduation'), { method: 'POST' })).json();
-  return `Graduation proposal written to ${proposal.directory}. Review it, then deploy. ${proposal.deploymentHint}`;
+  return `Challenger v${proposal.challengerVersion} graduated. Download the proposal, review it, then deploy. ${proposal.deploymentHint}`;
 }
 
 async function deploy(id, challenger) {
