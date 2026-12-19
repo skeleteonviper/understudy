@@ -152,7 +152,7 @@ To check it, list the listeners with `GET .../v2/global-task-listeners/understud
 ## 5. Checklist
 
 - [ ] API client with scope **Orchestration Cluster API**, created for the 8.10 cluster.
-- [ ] PostgreSQL for Understudy (profile `postgres`), reachable from where Understudy runs.
+- [ ] PostgreSQL for Understudy, reachable from where Understudy runs.
 - [ ] Understudy configured with mode `saas`, cluster id, region, both addresses, `oidc`, client id and secret, token URL and audience.
 - [ ] Your user tasks configured in `understudy.tasks` (inputs and outcome).
 - [ ] Understudy running, at least two replicas, no job activation errors in the log.

@@ -1,0 +1,7 @@
+# Only for a quick trial without PostgreSQL (SPRING_PROFILES_ACTIVE=h2): a local file, one instance. H2 can lose the
+# most recent changes when the process is killed, so never use it for data that matters.
+spring:
+  datasource:
+    url: ${UNDERSTUDY_DB_URL:jdbc:h2:file:./data/understudy;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH}
+    username: ${UNDERSTUDY_DB_USER:sa}
+    password: ${UNDERSTUDY_DB_PASSWORD:}

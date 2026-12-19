@@ -17,7 +17,7 @@ flowchart LR
         GR[Graduation service<br/>BPMN + DMN + report]
         SC[Scorecards]
         REST[REST API + dashboard]
-        DB[(H2 / PostgreSQL)]
+        DB[(PostgreSQL)]
     end
     Z --> L -->|listener jobs| CW
     Z -->|route jobs<br/>type understudy-route| RW
@@ -414,7 +414,7 @@ Routing rows are not deduplicated: if a route job is retried after Understudy re
 
 ## Scaling and production
 
-- **Database:** use PostgreSQL (`SPRING_PROFILES_ACTIVE=postgres`). The H2 file database is for one local instance. See [configuration](05-configuration.md#postgresql).
+- **Database:** PostgreSQL. The `h2` profile is only for a quick trial on one machine. See [configuration](05-configuration.md#postgresql).
 - **Multiple replicas** are supported behind any load balancer, without shared storage (sign-in mode `oidc` needs sticky sessions, because dashboard sessions live in the replica). All state, graduation proposals included, is in the shared database, so any replica can answer any request. Zeebe hands each job to one worker; every write is idempotent or optimistic (see [idempotency](#idempotency)); the training scheduler runs on every replica, and the database lets only one create a task's first challenger. The only state a replica keeps is a cache of immutable learned trees.
 - **Availability:** while Understudy is down, new user tasks wait in CREATING and graduated cases wait at "Understudy routes". Run at least two replicas in production and monitor `/actuator/health`, and scrape `/actuator/prometheus` (see [operations](09-operations.md)).
 - **Metrics** are per replica: counters count what that replica handled, so sum them across replicas. Every replica reports the same agreement gauges, computed from the shared database.

@@ -61,8 +61,6 @@ spec:
           env:
             - name: UNDERSTUDY_PORT
               value: {{ .Values.service.port | quote }}
-            - name: SPRING_PROFILES_ACTIVE
-              value: postgres
             - name: UNDERSTUDY_DB_URL
               value: {{ .Values.database.url | quote }}
             - name: UNDERSTUDY_DB_USER

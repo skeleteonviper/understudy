@@ -26,6 +26,12 @@ public final class DecisionTreeLearner {
 
   private static final double MIN_GAIN = 1e-12;
 
+  /** Standard normal quantiles: how unlikely a split must be under pure chance. */
+  private static final double ONE_IN_1_000 = 3.09;
+
+  /** For numbers, where the best of possibly hundreds of thresholds was picked. */
+  private static final double ONE_IN_100_000 = 4.26;
+
   private final int maxDepth;
   private final int minSamplesLeaf;
 
@@ -173,7 +179,9 @@ public final class DecisionTreeLearner {
           best = candidate.get();
         }
       }
-      return Optional.ofNullable(best).filter(candidate -> parentImpurity - candidate.impurity() > MIN_GAIN);
+      int present = (int) Arrays.stream(counts(rows)).filter(count -> count > 0).count();
+      return Optional.ofNullable(best)
+          .filter(candidate -> isSignificant(parentImpurity, candidate, rows.size(), present));
     }
 
     /** Sorted sweep over the values: O(n log n) per feature. */
@@ -266,6 +274,18 @@ public final class DecisionTreeLearner {
 
   private static boolean isPure(int[] counts) {
     return Arrays.stream(counts).filter(count -> count > 0).count() <= 1;
+  }
+
+  /**
+   * Whether chance is ruled out as the explanation of a split, so people's occasional mistakes do not turn into rules. Light and Margolin's analysis of variance for categories: the explained share of the Gini
+   * impurity, scaled by the sample size, follows a chi-squared distribution when the input is irrelevant.
+   */
+  private static boolean isSignificant(double before, Candidate split, int size, int labels) {
+    int freedom = labels - 1;
+    double statistic = (size - 1.0) * freedom * (before - split.impurity()) / before;
+    double spread = 2.0 / (9 * freedom); // Wilson and Hilferty's approximation of the critical value
+    double quantile = split.condition() instanceof Condition.LessThan ? ONE_IN_100_000 : ONE_IN_1_000;
+    return statistic > freedom * Math.pow(1 - spread + quantile * Math.sqrt(spread), 3);
   }
 
   private static double weighted(int[] left, int leftSize, int[] right, int rightSize) {

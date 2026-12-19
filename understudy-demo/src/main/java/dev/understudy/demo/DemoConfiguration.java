@@ -4,6 +4,7 @@ import io.camunda.client.CamundaClient;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.SplittableRandom;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -20,6 +21,7 @@ import org.springframework.context.annotation.Configuration;
 class DemoConfiguration {
 
   @Bean
+  @ConditionalOnProperty(name = "demo.story", havingValue = "claims", matchIfMissing = true)
   ClaimsTeamSimulator claimsTeamSimulator(CamundaClient client, DemoProperties properties) {
     SplittableRandom root = new SplittableRandom(properties.seed());
     ClaimGenerator claims = new ClaimGenerator(root.split(), claimIdPrefix());
