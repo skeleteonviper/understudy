@@ -51,6 +51,13 @@ understudy:
     holdout-fraction: 0.2         # newest share of decisions held back to backtest a challenger
     auto-train-interval: PT30S    # how often tasks are checked for their first challenger
 
+  # Optional: a language model that answers the questions under a task's "readings" about free text. Any
+  # OpenAI-compatible API works, e.g. Ollama on http://localhost:11434/v1.
+  reader:
+    url: ${UNDERSTUDY_READER_URL:}
+    model: ${UNDERSTUDY_READER_MODEL:}
+    api-key: ${UNDERSTUDY_READER_API_KEY:}
+
   graduation:
     min-confidence: 0.9           # a prediction at or above this would be automated
     agreement-threshold: 0.95     # confident shadow predictions must agree with people this often

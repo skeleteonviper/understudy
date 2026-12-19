@@ -124,7 +124,10 @@ class CaptureThroughputTest {
     challengers = new ChallengerService(
         new ChallengerRepository(jdbc, json), predictions, observations, properties, Fixtures.metrics());
     capture = new CaptureService(
-        observations, new ShadowService(challengers, predictions, properties, Fixtures.metrics()), properties);
+        observations,
+        new PendingTextRepository(jdbc, json),
+        new ShadowService(challengers, predictions, properties, Fixtures.metrics()),
+        properties);
     transaction = new TransactionTemplate(new JdbcTransactionManager(dataSource));
   }
 

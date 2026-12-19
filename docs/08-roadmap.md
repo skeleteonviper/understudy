@@ -10,10 +10,6 @@ Run the [SaaS guide](10-camunda-saas.md) end to end against a live Camunda 8.10 
 
 ## Medium term
 
-### LLM / AI Agent challenger
-
-A second challenger type that uses Camunda's AI Agent connector instead of a decision tree, for decisions that depend on free text (emails, descriptions). It would go through exactly the same shadow, score, graduate and demote loop. The open questions are explainability (there is no rule table to review), confidence calibration and cost per prediction. The evidence requirements would stay the same.
-
 ### Multi-tenant support
 
 Policies per tenant, observations and challengers kept per tenant, and graduation of a process deployed to a specific tenant. Today graduation refuses a process deployed to several tenants.

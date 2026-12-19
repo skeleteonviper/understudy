@@ -30,7 +30,8 @@ class CaptureServiceTest {
 
   private final ObservationRepository observations = mock(ObservationRepository.class);
   private final ShadowService shadow = mock(ShadowService.class);
-  private final CaptureService capture = new CaptureService(observations, shadow, Fixtures.properties());
+  private final CaptureService capture = new CaptureService(
+      observations, mock(PendingTextRepository.class), shadow, Fixtures.properties());
 
   @Test
   void aCreatedTaskIsOpenedWithOnlyItsAllowListedInputsAndPredictedInShadow() {

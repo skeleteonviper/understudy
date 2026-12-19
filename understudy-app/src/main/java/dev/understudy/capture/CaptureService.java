@@ -25,11 +25,17 @@ public class CaptureService {
   private static final Logger log = LoggerFactory.getLogger(CaptureService.class);
 
   private final ObservationRepository observations;
+  private final PendingTextRepository pendingTexts;
   private final ShadowService shadow;
   private final UnderstudyProperties properties;
 
-  public CaptureService(ObservationRepository observations, ShadowService shadow, UnderstudyProperties properties) {
+  public CaptureService(
+      ObservationRepository observations,
+      PendingTextRepository pendingTexts,
+      ShadowService shadow,
+      UnderstudyProperties properties) {
     this.observations = observations;
+    this.pendingTexts = pendingTexts;
     this.shadow = shadow;
     this.properties = properties;
   }
@@ -41,7 +47,12 @@ public class CaptureService {
     switch (event.lifecycle()) {
       case CREATING -> {
         if (observations.open(event, inputs) && policy.isPresent()) {
-          shadow.predict(event.task(), event.userTaskKey(), inputs);
+          Map<String, Object> texts = unreadTexts(policy.get(), event.variables());
+          if (texts.isEmpty()) {
+            shadow.predict(event.task(), event.userTaskKey(), inputs);
+          } else {
+            pendingTexts.add(event.userTaskKey(), event.task(), texts); // predicted once the text is read
+          }
         }
       }
       case COMPLETING -> {
@@ -58,10 +69,21 @@ public class CaptureService {
   /** The allow-listed inputs that are set, in policy order. */
   private static Map<String, Object> inputs(TaskPolicy policy, Map<String, Object> variables) {
     Map<String, Object> inputs = new LinkedHashMap<>();
-    policy.inputs().stream()
+    policy.features().stream()
         .filter(variables::containsKey)
         .forEach(name -> inputs.put(name, variables.get(name)));
     return inputs;
+  }
+
+  /** The texts still to be read. In a graduated process the read step has already set the answers. */
+  private static Map<String, Object> unreadTexts(TaskPolicy policy, Map<String, Object> variables) {
+    Map<String, Object> texts = new LinkedHashMap<>();
+    policy.readings().forEach((name, reading) -> {
+      if (variables.get(name) == null && variables.get(reading.from()) instanceof String text) {
+        texts.put(reading.from(), text);
+      }
+    });
+    return texts;
   }
 
   private static Optional<String> outcome(TaskPolicy policy, TaskEvent event) {

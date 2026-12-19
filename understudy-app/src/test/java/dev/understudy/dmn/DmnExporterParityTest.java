@@ -202,8 +202,10 @@ class DmnExporterParityTest {
         .filter(feature -> {
           Object value = variables.get(feature.getKey());
           Range familiar = tree.familiar().get(feature.getKey());
+          List<String> known = tree.known().get(feature.getKey());
           return !feature.getValue().accepts(value)
-              || familiar != null && !familiar.contains(((Number) value).doubleValue());
+              || familiar != null && !familiar.contains(((Number) value).doubleValue())
+              || known != null && !known.contains(Literal.of(value).orElseThrow());
         })
         .findFirst()
         .orElseThrow()

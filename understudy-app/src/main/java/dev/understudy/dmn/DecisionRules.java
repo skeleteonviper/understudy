@@ -42,14 +42,14 @@ public record DecisionRules(List<Input> inputs, String outputType, List<Rule> ru
    * @param name the process variable
    * @param feelType FEEL type of the column
    */
-  public record Input(String name, String feelType, Range familiar) {
+  public record Input(String name, String feelType, Range familiar, List<String> known) {
 
     /** The variable as a FEEL expression; unusual names and keywords are quoted with backticks. */
     public String expression() {
       return FEEL_NAME.matcher(name).matches() && !FEEL_KEYWORDS.contains(name) ? name : "`" + name + "`";
     }
 
-    /** Matches a missing value or a value of the wrong type: the challenger then abstains. */
+    /** Matches a missing or unfamiliar value or one of the wrong type: the challenger then abstains. */
     public String missingTest() {
       StringBuilder test = new StringBuilder("not(? instance of ").append(feelType);
       if (familiar != null && familiar.min() != null) {
@@ -57,6 +57,9 @@ public record DecisionRules(List<Input> inputs, String outputType, List<Rule> ru
       }
       if (familiar != null && familiar.max() != null) {
         test.append(" and ? <= ").append(number(familiar.max()));
+      }
+      if (known != null) {
+        test.append(" and list contains([").append(String.join(", ", known)).append("], ?)");
       }
       return test.append(")").toString();
     }
@@ -70,7 +73,8 @@ public record DecisionRules(List<Input> inputs, String outputType, List<Rule> ru
 
   public static DecisionRules from(DecisionTree tree) {
     List<Input> inputs = tree.features().entrySet().stream()
-        .map(feature -> new Input(feature.getKey(), feelType(feature.getValue()), tree.familiar().get(feature.getKey())))
+        .map(feature -> new Input(feature.getKey(), feelType(feature.getValue()),
+            tree.familiar().get(feature.getKey()), tree.known().get(feature.getKey())))
         .toList();
     List<Rule> rules = new ArrayList<>();
     collect(tree.root(), new HashMap<>(), inputs, rules);

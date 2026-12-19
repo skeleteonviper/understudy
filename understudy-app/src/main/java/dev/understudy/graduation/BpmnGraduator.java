@@ -16,6 +16,7 @@ import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -62,6 +63,7 @@ public class BpmnGraduator {
   private static final String BPMN_NS = "http://www.omg.org/spec/BPMN/20100524/MODEL";
   private static final String ZEEBE_NS = "http://camunda.org/schema/zeebe/1.0";
   private static final String TEMPLATE = "graduation/child-process.bpmn";
+  private static final Pattern READ_SECTION = Pattern.compile("\\{\\{([#^])READ}}(.*?)\\{\\{/READ}}", Pattern.DOTALL);
   private static final Pattern PLACEHOLDER = Pattern.compile("\\{\\{([A-Z_]+)}}");
   private static final String INDENT = "  ";
   private static final String CHILD_NAME_PREFIX = "Understudy: ";
@@ -329,13 +331,14 @@ public class BpmnGraduator {
   private Document childProcess(Element userTask, GraduationSpec spec) {
     TaskRef task = spec.task();
     String taskName = userTask.getAttribute("name").isBlank() ? task.elementId() : userTask.getAttribute("name");
-    Document child = SecureXml.parse(fill(Map.ofEntries(
+    Document child = SecureXml.parse(fill(spec.readJobType() != null, Map.ofEntries(
         Map.entry("CHILD_PROCESS_ID", spec.childProcessId()),
         Map.entry("CHILD_PROCESS_NAME", CHILD_NAME_PREFIX + taskName),
         Map.entry("TASK_REF", task.toString()),
         Map.entry("CHALLENGER_VERSION", Integer.toString(spec.challengerVersion())),
         Map.entry("DECISION_ID", spec.decisionId()),
         Map.entry("ROUTE_JOB_TYPE", spec.routeJobType()),
+        Map.entry("READ_JOB_TYPE", Objects.requireNonNullElse(spec.readJobType(), "")),
         Map.entry("OUTCOME_VARIABLE", spec.outcomeVariable()),
         Map.entry("HUMAN_TASK_ID", task.elementId()),
         Map.entry("HEADER_TASK", ProcessContract.HEADER_TASK),
@@ -416,9 +419,12 @@ public class BpmnGraduator {
     return prefix;
   }
 
-  private String fill(Map<String, String> values) {
-    Matcher placeholder = PLACEHOLDER.matcher(template);
-    StringBuilder out = new StringBuilder(template.length());
+  /** @param readsText which of the template's optional sections to keep */
+  private String fill(boolean readsText, Map<String, String> values) {
+    String chosen = READ_SECTION.matcher(template)
+        .replaceAll(section -> section.group(1).equals("#") == readsText ? Matcher.quoteReplacement(section.group(2)) : "");
+    Matcher placeholder = PLACEHOLDER.matcher(chosen);
+    StringBuilder out = new StringBuilder(chosen.length());
     while (placeholder.find()) {
       String value = values.get(placeholder.group(1));
       if (value == null) {

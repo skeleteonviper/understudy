@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -127,9 +128,9 @@ public class ChallengerService {
     DecisionTreeLearner learner = new DecisionTreeLearner(learning.maxDepth(), learning.minSamplesLeaf());
     try {
       Backtest backtest = Backtest.run(
-          learner, examples, policy.inputs(), policy.limits(), learning.holdoutFraction(),
+          learner, examples, policy.features(), policy.limits(), learning.holdoutFraction(),
           properties.graduation().minConfidence());
-      return new Learned(learner.fit(examples, policy.inputs(), policy.limits()), backtest, examples.size());
+      return new Learned(learner.fit(examples, policy.features(), policy.limits()), backtest, examples.size());
     } catch (IllegalArgumentException unlearnable) {
       throw new ConflictException("Cannot learn a challenger for %s: %s".formatted(task, unlearnable.getMessage()));
     }
@@ -140,7 +141,7 @@ public class ChallengerService {
     DecisionTree tree = learned.tree();
     Backtest backtest = learned.backtest();
     Optional<Challenger> trained = challengers.insert(
-        task, version, tree, backtest, "trained on %d decisions".formatted(learned.examples()));
+        task, version, tree, backtest, properties.readerOf(task), "trained on %d decisions".formatted(learned.examples()));
     trained.ifPresent(challenger -> {
       metrics.trained(task);
       log.info(
@@ -184,6 +185,9 @@ public class ChallengerService {
       blockers.add("%d of %d agreed, which proves only %s agreement; %s must be proven"
           .formatted(live.confidentAgreed(), live.confident(), percent(live.provenAgreement()),
               percent(graduation.provenAgreement())));
+    }
+    if (readerChanged(challenger)) {
+      blockers.add("the language model or its questions changed since training; train a new challenger");
     }
     long unreviewed = predictions.unreviewed(challenger.id(), graduation.minConfidence());
     if (unreviewed > 0) {
@@ -250,6 +254,11 @@ public class ChallengerService {
       throw new ConflictException("The disagreement on user task %d is already reviewed".formatted(userTaskKey));
     }
     log.info("{} reviewed the disagreement on user task {} of {}: {} was right", reviewer, userTaskKey, task, review);
+  }
+
+  /** Whether another language model or other questions now produce its text inputs: its evidence is then void. */
+  public boolean readerChanged(Challenger challenger) {
+    return !Objects.equals(challenger.reader(), properties.readerOf(challenger.task()));
   }
 
   /** Who brought the challenger into its present status, e.g. who graduated it. */

@@ -211,8 +211,21 @@ class BpmnGraduatorTest {
     }
 
     @Test
+    void readsFreeTextBeforeDecidingOnlyWhenThePolicyAsksForIt() {
+      assertThat(models.childXml()).doesNotContain("understudy_reads").doesNotContain("understudy_flow_read");
+
+      BpmnModelInstance reading = read(graduator.rewrite(fixture("claims-triage.bpmn"), new GraduationSpec(
+          TRIAGE, "understudy_claims__triage", "decision", 3, ROUTE_JOB_TYPE, "understudy-read")).childXml());
+      FlowNode start = reading.getModelElementById("understudy_start");
+      FlowNode reads = (FlowNode) start.getSucceedingNodes().singleResult();
+      assertThat(reads.getId()).isEqualTo("understudy_reads");
+      assertThat(headers(reads)).containsEntry("understudy-task", "claims:triage");
+      assertThat(reads.getSucceedingNodes().singleResult().getId()).isEqualTo("understudy_decides");
+    }
+
+    @Test
     void escapesValuesWrittenIntoTheTemplate() {
-      GraduationSpec spec = new GraduationSpec(TRIAGE, "understudy_claims__triage", "decision", 3, "route<&>\"'");
+      GraduationSpec spec = new GraduationSpec(TRIAGE, "understudy_claims__triage", "decision", 3, "route<&>\"'", null);
       BpmnModelInstance escaped = read(graduator.rewrite(fixture("claims-triage.bpmn"), spec).childXml());
 
       assertThat(escaped.<ServiceTask>getModelElementById("understudy_routes")
@@ -306,7 +319,7 @@ class BpmnGraduatorTest {
   }
 
   private static GraduationSpec spec(TaskRef task) {
-    return new GraduationSpec(task, "understudy_" + task.slug(), "decision", 3, ROUTE_JOB_TYPE);
+    return new GraduationSpec(task, "understudy_" + task.slug(), "decision", 3, ROUTE_JOB_TYPE, null);
   }
 
   private static String fixture(String name) {

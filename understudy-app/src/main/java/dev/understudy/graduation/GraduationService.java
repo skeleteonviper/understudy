@@ -215,7 +215,8 @@ public class GraduationService {
   private GraduationProposal graduate(Challenger challenger, TaskPolicy policy) {
     TaskRef task = challenger.task();
     GraduationSpec spec = new GraduationSpec(
-        task, challenger.decisionId(), policy.outcome(), challenger.version(), properties.workers().routeJobType());
+        task, challenger.decisionId(), policy.outcome(), challenger.version(), properties.workers().routeJobType(),
+        policy.readings().isEmpty() ? null : properties.workers().readJobType());
     GraduatedModels models = graduator.rewrite(definitions.latestXml(task.processId()), spec);
     DecisionRules rules = DecisionRules.from(challenger.tree());
 

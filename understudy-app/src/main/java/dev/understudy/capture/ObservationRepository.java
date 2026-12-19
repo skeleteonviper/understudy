@@ -5,6 +5,7 @@ import dev.understudy.learning.Example;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -60,6 +61,26 @@ public class ObservationRepository {
     if (updated == 0 && open(event, inputs)) {
       decide(event, inputs, outcome);
     }
+  }
+
+  /** @param outcome the person's decision, or null when there is none (yet) */
+  public record Observed(Map<String, Object> inputs, String outcome) {}
+
+  /** Adds inputs read from text and returns the observation; its row stays locked until the transaction ends. */
+  public Observed addInputs(long userTaskKey, Map<String, String> answers) {
+    Observed stored = jdbc.sql("SELECT inputs, outcome FROM observation WHERE user_task_key = :key FOR UPDATE")
+        .param("key", userTaskKey)
+        .query((row, index) -> new Observed(
+            row.getString("inputs") == null ? Map.of() : json.readValue(row.getString("inputs"), INPUTS),
+            row.getString("outcome")))
+        .single();
+    Map<String, Object> inputs = new LinkedHashMap<>(stored.inputs());
+    inputs.putAll(answers);
+    jdbc.sql("UPDATE observation SET inputs = :inputs WHERE user_task_key = :key")
+        .param("inputs", inputs.isEmpty() ? null : json.writeValueAsString(inputs))
+        .param("key", userTaskKey)
+        .update();
+    return new Observed(inputs, stored.outcome());
   }
 
   public void cancel(TaskEvent event) {

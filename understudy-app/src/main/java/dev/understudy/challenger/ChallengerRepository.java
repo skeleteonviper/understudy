@@ -29,7 +29,7 @@ import tools.jackson.databind.json.JsonMapper;
 public class ChallengerRepository {
 
   private static final String COLUMNS =
-      "id, task_ref, version, status, status_reason, model, backtest, created_at, status_changed_at";
+      "id, task_ref, version, status, status_reason, model, backtest, reader, created_at, status_changed_at";
 
   private final JdbcClient jdbc;
   private final JsonMapper json;
@@ -77,12 +77,14 @@ public class ChallengerRepository {
    * @param reason why it was trained, stored as its status reason
    * @return the challenger, or empty when a concurrent training already claimed this version
    */
-  public Optional<Challenger> insert(TaskRef task, int version, DecisionTree tree, Backtest backtest, String reason) {
+  public Optional<Challenger> insert(
+      TaskRef task, int version, DecisionTree tree, Backtest backtest, String reader, String reason) {
     Instant now = now();
     KeyHolder key = new GeneratedKeyHolder();
     int inserted = jdbc.sql("""
-            INSERT INTO challenger (task_ref, version, status, status_reason, model, backtest, created_at, status_changed_at)
-            VALUES (:task, :version, :status, :reason, :model, :backtest, :at, :at)
+            INSERT INTO challenger
+              (task_ref, version, status, status_reason, model, backtest, reader, created_at, status_changed_at)
+            VALUES (:task, :version, :status, :reason, :model, :backtest, :reader, :at, :at)
             ON CONFLICT DO NOTHING""")
         .param("task", task.toString())
         .param("version", version)
@@ -90,6 +92,7 @@ public class ChallengerRepository {
         .param("reason", reason)
         .param("model", json.writeValueAsString(tree))
         .param("backtest", json.writeValueAsString(backtest))
+        .param("reader", reader)
         .param("at", Timestamp.from(now))
         .update(key, "id");
     if (inserted == 0) {
@@ -98,7 +101,8 @@ public class ChallengerRepository {
     long id = key.getKeyAs(Number.class).longValue();
     models.put(id, new Model(tree, backtest));
     recordStatusChange(id, null, ChallengerStatus.SHADOW, reason, now);
-    return Optional.of(new Challenger(id, task, version, ChallengerStatus.SHADOW, reason, tree, backtest, now, now));
+    return Optional.of(new Challenger(
+        id, task, version, ChallengerStatus.SHADOW, reason, tree, backtest, reader, now, now));
   }
 
   /**
@@ -127,7 +131,7 @@ public class ChallengerRepository {
     }
     recordStatusChange(challenger.id(), challenger.status(), status, reason, now);
     return new Challenger(challenger.id(), challenger.task(), challenger.version(), status, reason,
-        challenger.tree(), challenger.backtest(), challenger.createdAt(), now);
+        challenger.tree(), challenger.backtest(), challenger.reader(), challenger.createdAt(), now);
   }
 
   private void recordStatusChange(long challengerId, ChallengerStatus from, ChallengerStatus to, String reason, Instant at) {
@@ -170,6 +174,7 @@ public class ChallengerRepository {
         row.getString("status_reason"),
         parsed.tree(),
         parsed.backtest(),
+        row.getString("reader"),
         row.getTimestamp("created_at").toInstant(),
         row.getTimestamp("status_changed_at").toInstant());
   }

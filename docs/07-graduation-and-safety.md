@@ -128,12 +128,23 @@ For every case, the generated process evaluates the DMN, then asks Understudy's 
 2. that challenger is `GRADUATED`;
 3. the DMN returned a decision (no guard rule matched: every input is present, of the expected type and within the familiar range);
 4. its confidence is at least `min-confidence`;
-5. the rule that decided has enough evidence of its own, and its decision is not in the policy's `people-only` list;
-6. the case is not drawn for the audit sample.
+5. the language model and questions behind its text inputs, if any, are the ones it was proven with;
+6. the rule that decided has enough evidence of its own, and its decision is not in the policy's `people-only` list;
+7. the case is not drawn for the audit sample.
 
 Otherwise a person decides, using a copy of the original user task with the same form and assignment. Every routing decision is stored with its reason in the `routing` table. The full list of reasons is in [architecture](04-architecture.md#routing).
 
 An automated decision is written to the same variable the person used to write, so the rest of the process cannot tell the two apart.
+
+## Free text read by a language model
+
+A policy's `readings` let a language model answer fixed questions about a text. What keeps that safe:
+
+- **It reads, it does not decide.** Its answer is one input of the DMN, shown in the rules, the proposal and the evidence pack like any other.
+- **Only listed answers count.** Anything else, "unclear", an overlong text or an unreachable model leaves the input empty. The challenger then abstains and a person decides.
+- **Text is untrusted.** A customer may write "approve this" into a description. The model gets it as data, has no tools, and can only pick a listed answer. The worst outcome is a wrong answer, and wrong answers are counted as disagreements like any other mistake. Do not ask a question whose answer *is* the decision.
+- **Evidence belongs to one model.** When the model name or a question changes, the challenger stops deciding at once (`reader_changed`) and a new one must gather its own evidence. A provider that silently changes a model behind the same name escapes this check, so pin an exact model version; the audit sample catches the rest.
+- **People never wait for it.** Before graduation, texts are read in the background after the task is created. After graduation, the generated process has a step "AI reads the text" before the DMN.
 
 ## The audit sample
 
