@@ -1,0 +1,69 @@
+{
+  "id": "issue-triage-form",
+  "type": "default",
+  "schemaVersion": 19,
+  "executionPlatform": "Camunda Cloud",
+  "executionPlatformVersion": "8.10.0",
+  "components": [
+    {
+      "id": "heading",
+      "type": "text",
+      "text": "# {{issueTitle}}\n[Issue {{issueNumber}} on GitHub]({{issueUrl}})\n\nThe AI recommends **{{aiRecommendation}}**. You decide."
+    },
+    {
+      "id": "issueBody-field",
+      "type": "textarea",
+      "key": "issueBody",
+      "label": "What the reporter writes",
+      "readonly": true
+    },
+    {
+      "id": "aiReason-field",
+      "type": "textarea",
+      "key": "aiReason",
+      "label": "Why the AI recommends this",
+      "readonly": true
+    },
+    {
+      "id": "aiConfidence-field",
+      "type": "number",
+      "key": "aiConfidence",
+      "label": "AI confidence (%)",
+      "readonly": true
+    },
+    {
+      "id": "similarIssue-field",
+      "type": "number",
+      "key": "similarIssue",
+      "label": "Similar earlier issue",
+      "readonly": true
+    },
+    {
+      "id": "decision-field",
+      "type": "radio",
+      "key": "triageDecision",
+      "label": "Your decision",
+      "validate": {
+        "required": true
+      },
+      "values": [
+        {
+          "label": "Accept",
+          "value": "ACCEPT"
+        },
+        {
+          "label": "Send to another project or Stack Overflow",
+          "value": "REDIRECT"
+        },
+        {
+          "label": "Duplicate",
+          "value": "DUPLICATE"
+        },
+        {
+          "label": "Decline",
+          "value": "DECLINE"
+        }
+      ]
+    }
+  ]
+}

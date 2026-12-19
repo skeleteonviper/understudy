@@ -2,6 +2,7 @@
 #
 #   docker compose -f docker/docker-compose.yaml up -d                 # Camunda + PostgreSQL
 #   docker compose -f docker/docker-compose.yaml --profile app up -d   # the same + Understudy
+#   docker compose -f docker/docker-compose.yaml --profile agent up -d # the same + Connectors with the AI Agent
 #
 # Host ports default to Camunda's standard ones. If another stack already uses them, pick free
 # ports with environment variables (the containers keep their standard ports inside), e.g.
@@ -18,7 +19,8 @@
 #
 # Based on the official Camunda 8.10 lightweight Docker Compose distribution: one Orchestration
 # Cluster container (Zeebe, Operate, Tasklist, Admin) with H2 as secondary storage. Connectors
-# are left out because nothing here needs them. Designed for local development, not production.
+# only run in the profile "agent", which the GitHub issue desk needs. Designed for local development,
+# not production.
 #
 #   Operate / Tasklist / Admin   http://localhost:<CAMUNDA_REST_PORT>   (demo / demo)
 #   Orchestration Cluster API    http://localhost:<CAMUNDA_REST_PORT>/v2, gRPC localhost:<CAMUNDA_GRPC_PORT>
@@ -83,6 +85,27 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     networks: [understudy]
+
+  # Runs the AI Agent and REST connectors of the GitHub issue desk. The model is any OpenAI-compatible
+  # API: set MODEL_URL, MODEL_NAME and MODEL_API_KEY; the process reads them as connector secrets.
+  connectors:
+    container_name: understudy-connectors
+    profiles: [agent]
+    image: camunda/connectors-bundle:${CONNECTORS_VERSION:-8.10.12}
+    environment:
+      CONNECTORS_SECRET_MODEL_URL: ${MODEL_URL:-}
+      CONNECTORS_SECRET_MODEL_NAME: ${MODEL_NAME:-}
+      CONNECTORS_SECRET_MODEL_API_KEY: ${MODEL_API_KEY:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"        # a model that runs on this machine
+    mem_limit: 768m
+    restart: on-failure
+    volumes:
+      - ./camunda/connectors.yaml:/application.yaml:ro
+    networks: [understudy]
+    depends_on:
+      orchestration:
+        condition: service_healthy
 
   understudy:
     container_name: understudy-app

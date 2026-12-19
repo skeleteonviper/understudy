@@ -1,0 +1,13 @@
+# Connectors runtime of the local environment (Compose profile "agent").
+camunda:
+  client:
+    mode: self-managed
+    grpc-address: http://orchestration:26500
+    rest-address: http://orchestration:8080
+    auth:
+      method: none
+  connector:
+    secretprovider:
+      environment:
+        # {{secrets.MODEL_URL}} in a process reads the variable CONNECTORS_SECRET_MODEL_URL.
+        prefix: "CONNECTORS_SECRET_"
