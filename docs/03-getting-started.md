@@ -261,6 +261,18 @@ From the next case on, every claim goes to a person, without redeploying anythin
 
 To exercise automatic drift demotion, the demo can switch the team to a newer policy (claims on policies younger than 3 months are also investigated): `--demo.drift=true`. Automatic demotion only judges a full window of 30 audited confident decisions, and at the default 5% audit sample that takes many claims. See [drift demotion](07-graduation-and-safety.md#drift-demotion).
 
+## More: a process with an AI agent
+
+The second demo story is a bank's loan process. An AI agent (an ad-hoc sub-process) picks the tools it needs, such as the credit bureau or bank statements, and recommends a decision. A DMN table checks affordability and another service the identity, all in parallel. An underwriter then reviews the recommendation.
+
+```bash
+java -jar understudy-demo/target/understudy-demo-0.3.0-SNAPSHOT.jar --demo.story=loans --demo.claims=400
+```
+
+Understudy learns from `loan-application:review-recommendation` when underwriters simply confirm the AI and when they overrule it, for example because the loan is not affordable. Train, collect shadow evidence, review the disagreements and graduate it like the claims task. Two limits of its policy always hold: a person takes every rejection, and every loan above 35,000.
+
+A scripted stand-in plays the agent, so the demo needs no model and is repeatable. To let a real one play it, set `demo.ai.url` and `demo.ai.model` ([demo settings](05-configuration.md#demo-settings)).
+
 ## Clean up
 
 Stop Understudy with Ctrl+C. Then stop Camunda.
