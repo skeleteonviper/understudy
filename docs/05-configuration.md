@@ -97,7 +97,7 @@ How these are used is explained in [graduation and safety](07-graduation-and-saf
 | `spring.datasource.username` | `UNDERSTUDY_DB_USER` | `sa` | Database user |
 | `spring.datasource.password` | `UNDERSTUDY_DB_PASSWORD` | empty | Database password |
 
-Actuator exposes `health` and `info` over HTTP. `/actuator/health` is public; `/actuator/info` requires authentication.
+Actuator exposes `health`, `info`, `metrics` and `prometheus` over HTTP. `/actuator/health` is public; the others require the API login. Metrics, the Prometheus endpoint and how to scrape it are described in [operations](09-operations.md).
 
 ## Camunda client
 

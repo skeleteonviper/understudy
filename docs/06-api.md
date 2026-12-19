@@ -30,7 +30,7 @@ curl -u understudy:understudy http://localhost:8090/api/tasks
 - No session or cookie is created; send credentials with every request.
 - Without valid credentials the API answers `401 Unauthorized` with `WWW-Authenticate: Basic`.
 - A `POST` that a browser marks as cross-site (`Sec-Fetch-Site` other than `same-origin` or `none`) is refused with `403 Forbidden`. Clients that are not browsers, such as curl or a CI job, send no such header and are not affected.
-- Public without login: `/actuator/health` only. The dashboard needs the same credentials: opening it in a browser shows the browser's sign-in prompt, and its API calls reuse them.
+- Public without login: `/actuator/health` only. The dashboard and the metrics endpoints (`/actuator/prometheus`, `/actuator/metrics`, see [operations](09-operations.md)) need the same credentials. Opening the dashboard in a browser shows the browser's sign-in prompt, and its API calls reuse them.
 
 Use HTTPS in front of Understudy (a reverse proxy or ingress) outside localhost: Basic auth sends the password with every request.
 

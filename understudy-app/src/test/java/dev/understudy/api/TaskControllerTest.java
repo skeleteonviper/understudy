@@ -29,6 +29,7 @@ import dev.understudy.graduation.GraduationService;
 import dev.understudy.graduation.GraduationService.DeployedResource;
 import dev.understudy.graduation.GraduationService.Deployment;
 import dev.understudy.graduation.GraduationService.Download;
+import dev.understudy.metrics.UnderstudyMetrics;
 import dev.understudy.scorecard.ScorecardService;
 import dev.understudy.scorecard.TaskScorecard;
 import dev.understudy.scorecard.TaskScorecard.Agreement;
@@ -38,6 +39,8 @@ import dev.understudy.scorecard.TaskScorecard.Stage;
 import dev.understudy.scorecard.TaskScorecard.Volume;
 import dev.understudy.support.Fixtures;
 import io.camunda.client.api.command.ClientException;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.servlet.Filter;
 import java.util.Base64;
 import java.util.List;
@@ -97,6 +100,16 @@ class TaskControllerTest {
     }
 
     @Bean
+    MeterRegistry meterRegistry() {
+      return new SimpleMeterRegistry();
+    }
+
+    @Bean
+    UnderstudyMetrics metrics(MeterRegistry registry) {
+      return Fixtures.metrics(registry);
+    }
+
+    @Bean
     UserDetailsService users() {
       return new InMemoryUserDetailsManager(User.withUsername("understudy").password("{noop}secret").build());
     }
@@ -112,11 +125,13 @@ class TaskControllerTest {
   @Autowired private ScorecardService scorecards;
   @Autowired private ChallengerService challengers;
   @Autowired private GraduationService graduation;
+  @Autowired private MeterRegistry registry;
   private MockMvc mvc;
 
   @BeforeEach
   void mockMvc() {
     reset(scorecards, challengers, graduation);
+    registry.clear();
     mvc = MockMvcBuilders.webAppContextSetup(context)
         .addFilters(context.getBean("springSecurityFilterChain", Filter.class))
         .build();
@@ -173,6 +188,8 @@ class TaskControllerTest {
   void healthProbeNeedsNoCredentialsButOtherEndpointsDo() throws Exception {
     mvc.perform(get("/actuator/health")).andExpect(status().is(not(401)));
     mvc.perform(get("/actuator/info")).andExpect(status().isUnauthorized());
+    mvc.perform(get("/actuator/prometheus")).andExpect(status().isUnauthorized());
+    mvc.perform(get("/actuator/metrics")).andExpect(status().isUnauthorized());
   }
 
   @Test
@@ -239,6 +256,7 @@ class TaskControllerTest {
         .andExpect(jsonPath("$.deploymentKey").value(42))
         .andExpect(jsonPath("$.resources[1].id").value("claim-triage"))
         .andExpect(jsonPath("$.resources[1].version").value(3));
+    assertThat(registry.get("understudy.deployments").counter().count()).isEqualTo(1);
   }
 
   @Test
@@ -250,6 +268,7 @@ class TaskControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status").value("DEMOTED"));
     verify(challengers).demote(TASK, "wrong on glass claims");
+    assertThat(registry.get("understudy.demotions").tag("trigger", "manual").counter().count()).isEqualTo(1);
   }
 
   @Test

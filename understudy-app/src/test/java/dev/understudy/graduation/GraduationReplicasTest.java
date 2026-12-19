@@ -84,7 +84,8 @@ class GraduationReplicasTest {
         new ChallengerRepository(replicas.jdbc(), database.json()),
         new PredictionRepository(replicas.jdbc(), database.json()),
         new ObservationRepository(replicas.jdbc(), database.json()),
-        Fixtures.properties());
+        Fixtures.properties(),
+        Fixtures.metrics());
     ProcessDefinitionSource definitions = mock(ProcessDefinitionSource.class);
     when(definitions.latestXml(TASK.processId())).thenReturn("<definitions id=\"original\"/>");
     BpmnGraduator graduator = mock(BpmnGraduator.class);

@@ -4,10 +4,6 @@ Understudy v0.1 covers the full loop for one kind of model (decision trees) on S
 
 ## Near term
 
-### Metrics via Micrometer
-
-Expose counters and gauges through Spring Boot Actuator and Micrometer: events captured, capture failures (fail-open count), predictions and abstentions, agreement per task, routes per task (auto and human), demotions. This lets operations teams alert on Understudy with Prometheus or similar, instead of reading logs.
-
 ### SaaS setup guide
 
 A tested guide for Camunda 8 SaaS: client credentials, creating the global user task listener in the Admin UI or through the Orchestration Cluster API, and the authorizations Understudy needs. See [configuration](05-configuration.md#camunda-client) for what is known today.
