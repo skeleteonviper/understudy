@@ -140,7 +140,7 @@ A demoted challenger can be graduated again once it meets the readiness rules.
 - Graduating again does not rewrite the process. The deployed child process routes by challenger version, so lifting the demotion is enough: cases go to the challenger again from the next one, without a new deployment. The proposal stored the first time stays as it is: a version's proposal is written once and never replaced.
 - If no proposal is stored for the version (it was graduated by a version of Understudy that wrote proposals to disk), a fresh proposal is generated instead. That needs the user task in the latest deployed process, so if the graduated version is deployed, redeploy the original process first.
 
-## Limitations of v0.1
+## Limitations
 
 - **Decision trees only.** The challenger is a CART decision tree. There is no LLM or AI Agent challenger yet ([roadmap](08-roadmap.md)).
 - **Scalar values only.** Inputs and the outcome must be strings, numbers or booleans. Lists and objects are ignored as inputs and not accepted as outcomes. An input whose values have mixed types is not used.

@@ -39,7 +39,7 @@ The name comes from theatre: an understudy learns a role by watching the lead pe
 
 ## What Understudy is not
 
-- **Not an LLM agent framework.** v0.1 learns decision trees from structured variables. It does not call language models. See the [roadmap](08-roadmap.md) for an AI Agent challenger.
+- **Not an LLM agent framework.** Understudy learns decision trees from structured variables. It does not call language models. See the [roadmap](08-roadmap.md) for an AI Agent challenger.
 - **Not process mining.** It does not discover process models from event logs. It works on single user tasks in processes you already run on Camunda 8.
 - **Not an auto-deployer.** Understudy never changes production on its own. Graduation writes files and marks the challenger graduated; a person reviews them and asks for deployment explicitly. The only automatic action is the safe one: demoting a drifting decision back to people.
 - **Not a replacement for Camunda's own tools.** It complements design-time tools that propose automation with run-time evidence. See [prior art](02-prior-art.md).
