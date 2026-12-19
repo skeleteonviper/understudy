@@ -62,10 +62,13 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
   @ExceptionHandler(ClientException.class)
   ProblemDetail camunda(ClientException e) {
     log.warn("Call to the Camunda cluster failed: {}", e.getMessage(), e);
+    Integer status = e instanceof ClientHttpException http ? http.code() : null;
     ProblemDetail problem = problem(HttpStatus.BAD_GATEWAY, "Camunda cluster error",
-        "The Camunda cluster could not be reached or rejected the request; see Understudy's log for details.");
-    if (e instanceof ClientHttpException http) {
-      problem.setProperty("camundaStatus", http.code());
+        status != null && (status == 401 || status == 403)
+            ? "Camunda refused the request: the account Understudy uses there lacks the permission for it."
+            : "The Camunda cluster could not be reached or rejected the request; see Understudy's log for details.");
+    if (status != null) {
+      problem.setProperty("camundaStatus", status);
     }
     return problem;
   }

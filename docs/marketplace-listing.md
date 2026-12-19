@@ -18,7 +18,7 @@ Learns how your people decide routine user tasks, proves in shadow mode that a D
 ## Camunda versions
 
 - Camunda 8.10 (Orchestration Cluster API, Camunda Java client and Spring Boot starter 8.10)
-- Self-Managed: tested with the `camunda/camunda` 8.10 image
+- Self-Managed: tested with the `camunda/camunda` 8.10 image, with and without authentication and authorizations
 - SaaS: configuration guide available, not yet tested end to end by the maintainers
 - Not compatible with Camunda 7
 
