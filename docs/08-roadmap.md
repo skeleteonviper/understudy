@@ -14,5 +14,3 @@ Run the [SaaS guide](10-camunda-saas.md) end to end against a live Camunda 8.10 
 
 Publish Understudy on the [Camunda Marketplace](https://marketplace.camunda.com/), so teams can find and install it. Status: the listing text is ready in [marketplace-listing.md](marketplace-listing.md); submission pending.
 
-## Also considered
-

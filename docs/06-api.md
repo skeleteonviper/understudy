@@ -2,7 +2,7 @@
 
 Base URL: `http://localhost:8090` (see `UNDERSTUDY_PORT`). The endpoints are under `/api/tasks`, plus `/api/me` for the signed-in account. The dashboard uses exactly this API.
 
-`{task}` is the task reference `processId:elementId`, for example `claim-triage:triage-claim`. If an id contains characters that are special in URLs, percent-encode the whole reference.
+`{task}` is the task reference `processId:elementId`, for example `claim-triage:triage-claim`. A task of a tenant other than the default one adds its id: `processId:elementId:tenantId`. If an id contains characters that are special in URLs, percent-encode the whole reference.
 
 Each state change is its own `POST` to a sub-resource, so every action a person takes is explicit and appears in the access log.
 
@@ -188,7 +188,7 @@ Response `200`:
 - Outcomes and decisions are literals: strings keep their JSON quotes.
 - `disagreements`: the 20 most recent, newest first.
 
-Errors: `404` if the task is neither configured nor ever observed; `400` if `{task}` is not `processId:elementId`.
+Errors: `404` if the task is neither configured nor ever observed; `400` if `{task}` is not a task reference.
 
 ## POST /api/tasks/{task}/challengers
 

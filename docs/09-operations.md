@@ -39,7 +39,7 @@ Keep the password of that account in a file readable only by Prometheus (`passwo
 
 Prometheus adds `_total` to counter names and the base unit `_ratio` to the gauges, and replaces dots with underscores: `understudy.routes` is scraped as `understudy_routes_total`.
 
-Tags are kept low-cardinality. A task is tagged with its `process` (BPMN process id) and `element` (user task element id) only when it has a policy in `understudy.tasks`, which is an explicit list. Events of user tasks without a policy share the value `unconfigured` in both tags, so unknown processes cannot add series. Nothing is ever tagged by process instance, task key or person.
+Tags are kept low-cardinality. A task is tagged with its `process` (BPMN process id), `element` (user task element id) and `tenant` only when it has a policy in `understudy.tasks`, which is an explicit list. Events of user tasks without a policy share the value `unconfigured` in all three tags, so unknown processes cannot add series. Nothing is ever tagged by process instance, task key or person.
 
 ### Counters
 

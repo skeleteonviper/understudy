@@ -44,6 +44,9 @@ public class EvidenceReadme {
         .append("Thresholds configured at export (they may have differed when earlier decisions were made): ")
         .append("min-confidence ").append(thresholds.minConfidence())
         .append(", agreement-threshold ").append(thresholds.agreementThreshold())
+        .append(", proven-agreement ").append(thresholds.provenAgreement())
+        .append(", min-rule-decisions ").append(thresholds.minRuleDecisions())
+        .append(", four-eyes ").append(thresholds.fourEyes())
         .append(", min-shadow-decisions ").append(thresholds.minShadowDecisions())
         .append(", human-sample-rate ").append(thresholds.humanSampleRate())
         .append(", demotion-threshold ").append(thresholds.demotionThreshold())
@@ -58,7 +61,7 @@ public class EvidenceReadme {
         - Decisions (`predicted`, `humanDecision`) are JSON values with their type: `"APPROVE"`, `2500`, `true`.
         - Inputs are the allow-listed variables of the task's policy, as the person saw them. Understudy never
           stores any other variable.
-        - `decidedBy` is the assignee's user id in Camunda: personal data. Handle the pack accordingly.
+        - `decidedBy`, `reviewedBy` and `changedBy` are user ids: personal data. Handle the pack accordingly.
         - A prediction is confident when its `confidence` is at least min-confidence. Only confident predictions
           are ever automated, and graduation is judged on them.
         """);
@@ -103,7 +106,7 @@ public class EvidenceReadme {
         | `processInstanceKey` | Camunda process instance key |
         | `predictedAt` | When the task was created and the challenger predicted |
         | `inputs` | The allow-listed inputs the challenger saw |
-        | `predicted` | Its decision; `null` when it abstained (an input was missing or had another type) |
+        | `predicted` | Its decision; `null` when it abstained (an input was missing, had another type or a value never seen in training) |
         | `confidence` | 0 to 1; 0 for abstentions |
         | `ruleId` | The rule (`R1`, `R2`, ...) in the DMN that decided; `null` for abstentions |
         | `taskStatus` | `OPEN` (not decided yet), `DECIDED` or `CANCELED` |
@@ -111,6 +114,8 @@ public class EvidenceReadme {
         | `decidedBy` | Who decided |
         | `decidedAt` | When they decided |
         | `agreed` | Whether the prediction matched the person; `null` for abstentions and undecided tasks |
+        | `review` | Who was right about a confident disagreement, `PERSON` or `CHALLENGER`; `null` unless reviewed |
+        | `reviewNote`, `reviewedBy`, `reviewedAt` | The reviewer's note, who they are and when they reviewed |
 
         `routing.jsonl`:
 
@@ -132,6 +137,7 @@ public class EvidenceReadme {
         | `status` | `SHADOW`, `GRADUATED`, `DEMOTED` or `RETIRED` |
         | `reason` | Why it changed, for example the measured agreement at graduation or the reason given for a demotion |
         | `changedAt` | When it changed |
+        | `changedBy` | Who changed it; `system:understudy` when Understudy did so itself |
 
         Status changes made before Understudy began recording them (schema version 2) are not in the history; the
         status at export above is always current.

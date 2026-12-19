@@ -132,7 +132,7 @@ understudy/
 │           ├── db/migration/   Flyway schema
 │           ├── graduation/     Child process template
 │           └── static/         Dashboard (plain HTML, CSS, JS)
-├── understudy-demo/            Demo: claim-triage process and a simulated claims team (not part of the product)
+├── understudy-demo/            Demo: a claims process, a loan process with an AI agent, and simulated teams (not part of the product)
 ├── charts/understudy/          Helm chart
 ├── docker/                     Local Camunda 8.10 via Docker Compose, with the global listener configured
 ├── Dockerfile                  Container image of the Understudy service
