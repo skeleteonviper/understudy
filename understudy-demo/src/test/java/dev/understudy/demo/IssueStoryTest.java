@@ -40,6 +40,7 @@ class IssueStoryTest {
       "for: stackoverflow, REDIRECT",
       "status: duplicate|type: bug, DUPLICATE",
       "status: superseded, DUPLICATE",
+      "status: superseded|type: enhancement, ACCEPT",
       "status: waiting-for-triage, ",
       "status: forward-port|type: bug, ",
       "theme: datetime, ",

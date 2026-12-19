@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
-import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -63,7 +62,6 @@ final class IssueDesk implements ApplicationRunner {
     remember(issues);
     issues.stream()
         .filter(issue -> issue.decision().isPresent())
-        .sorted(Comparator.comparing(GitHubIssue::createdAt))
         .limit(properties.claims())
         .forEach(past::add);
     LOG.info("{} triaged issues of {} since {} to go through", past.size(), settings.repository(), settings.since());

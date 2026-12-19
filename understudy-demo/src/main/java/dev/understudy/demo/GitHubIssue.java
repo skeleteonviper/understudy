@@ -36,7 +36,8 @@ record GitHubIssue(int number, String title, String body, String url, Instant cr
     if (labelled("status: forward-port", "status: team-only", "status: waiting-for-triage")) {
       return Optional.empty();
     }
-    if (labelled("status: duplicate", "status: superseded")) {
+    // Superseded with a type: the team wants it and follows it up in a pull request or another issue.
+    if (labelled("status: duplicate") || labelled("status: superseded") && !labelled("type: ")) {
       return Optional.of("DUPLICATE");
     }
     if (labelled("for: external-project", "for: stackoverflow")) {

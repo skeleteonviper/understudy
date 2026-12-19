@@ -4,20 +4,22 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Reads the issues of a public project. Anonymous and read-only; GitHub allows 60 such requests an hour. */
+/** Reads the issues of a public project. Anonymous and read-only; GitHub allows 60 such requests an hour, and 10 searches a minute. */
 final class GitHubIssues {
 
   private static final int PAGE_SIZE = 100;
-  private static final int MAX_PAGES = 30;
+  private static final int MAX_PAGES = 10;
 
   private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(20)).build();
   private final ObjectMapper json = new ObjectMapper();
@@ -30,19 +32,16 @@ final class GitHubIssues {
     this.repository = repository;
   }
 
-  /** Issues of outside users opened since then, newest first. */
+  /** Issues of outside users opened since then, oldest first; GitHub's search returns 1,000 at most. */
   List<GitHubIssue> openedSince(Instant since) throws IOException, InterruptedException {
     List<GitHubIssue> found = new ArrayList<>();
+    String query = URLEncoder.encode("repo:" + repository + " is:issue created:>=" + since, StandardCharsets.UTF_8);
     for (int page = 1; page <= MAX_PAGES; page++) {
-      JsonNode items = get("state=all&sort=created&direction=desc&page=" + page);
-      for (JsonNode item : items) {
-        if (Instant.parse(item.path("created_at").asText()).isBefore(since)) {
-          return found;
-        }
-        add(found, item);
-      }
+      JsonNode items = get("search/issues?sort=created&order=asc&per_page=" + PAGE_SIZE + "&page=" + page + "&q=" + query)
+          .path("items");
+      items.forEach(item -> add(found, item));
       if (items.size() < PAGE_SIZE) {
-        return found;
+        break;
       }
     }
     return found;
@@ -51,7 +50,8 @@ final class GitHubIssues {
   /** The issues of outside users that changed last: new ones and those with a fresh decision. */
   List<GitHubIssue> recentlyChanged() throws IOException, InterruptedException {
     List<GitHubIssue> found = new ArrayList<>();
-    get("state=all&sort=updated&direction=desc").forEach(item -> add(found, item));
+    get("repos/" + repository + "/issues?state=all&sort=updated&direction=desc&per_page=" + PAGE_SIZE)
+        .forEach(item -> add(found, item));
     return found;
   }
 
@@ -62,9 +62,8 @@ final class GitHubIssues {
     }
   }
 
-  private JsonNode get(String query) throws IOException, InterruptedException {
-    HttpRequest request = HttpRequest.newBuilder(
-            URI.create("https://api.github.com/repos/" + repository + "/issues?per_page=" + PAGE_SIZE + "&" + query))
+  private JsonNode get(String path) throws IOException, InterruptedException {
+    HttpRequest request = HttpRequest.newBuilder(URI.create("https://api.github.com/" + path))
         .timeout(Duration.ofSeconds(30))
         .header("Accept", "application/vnd.github+json")
         .build();

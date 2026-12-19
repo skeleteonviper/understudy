@@ -51,7 +51,7 @@
         <zeebe:taskHeaders>
           <zeebe:header key="elementTemplateVersion" value="1" />
           <zeebe:header key="elementTemplateId" value="io.camunda.connectors.agenticai.ai-agent-subprocess.v2" />
-          <zeebe:header key="errorExpression" value="=if error != null then bpmnError(&quot;AI_FAILED&quot;, error.message) else null" />
+          <zeebe:header key="errorExpression" value="=if error != null then bpmnError(&quot;AI_FAILED&quot;, error.message, {aiError: error.message}) else null" />
           <zeebe:header key="retryBackoff" value="PT30S" />
         </zeebe:taskHeaders>
       </bpmn:extensionElements>
@@ -106,7 +106,7 @@
     <bpmn:scriptTask id="collect-evidence" name="Collect the evidence">
       <bpmn:documentation>Facts taken from the issue itself, next to what the AI says. Without an AI the maintainer simply decides alone.</bpmn:documentation>
       <bpmn:extensionElements>
-        <zeebe:script expression="={&#10;  answer: if agent = null then null else agent.responseJson,&#10;  aiRecommendation: if answer = null then &quot;NONE&quot; else answer.recommendation,&#10;  aiConfidence: if answer = null then 0 else answer.confidence,&#10;  aiReason: if answer = null then &quot;The AI was not available.&quot; else answer.reason,&#10;  similarIssue: if answer = null then null else answer.similarIssue,&#10;  foundSimilar: similarIssue != null,&#10;  showsError: contains(lower case(issueBody), &quot;exception&quot;) or contains(lower case(issueBody), &quot;caused by:&quot;) or contains(lower case(issueBody), &quot;stack trace&quot;),&#10;  hasSample: contains(lower case(issueBody), &quot;github.com/&quot;) or contains(lower case(issueBody), &quot;.zip&quot;) or contains(lower case(issueBody), &quot;reproducer&quot;)&#10;}" resultVariable="evidence" />
+        <zeebe:script expression="={&#10;  answer: if agent = null then null else agent.responseJson,&#10;  aiRecommendation: if answer = null then &quot;NONE&quot; else answer.recommendation,&#10;  aiConfidence: if answer = null then 0 else answer.confidence,&#10;  aiReason: if answer = null then &quot;The AI was not available: &quot; + string(aiError) else answer.reason,&#10;  similarIssue: if answer = null then null else answer.similarIssue,&#10;  foundSimilar: similarIssue != null,&#10;  showsError: contains(lower case(issueBody), &quot;exception&quot;) or contains(lower case(issueBody), &quot;caused by:&quot;) or contains(lower case(issueBody), &quot;stack trace&quot;),&#10;  hasSample: contains(lower case(issueBody), &quot;github.com/&quot;) or contains(lower case(issueBody), &quot;.zip&quot;) or contains(lower case(issueBody), &quot;reproducer&quot;)&#10;}" resultVariable="evidence" />
         <zeebe:ioMapping>
           <zeebe:output source="=evidence.aiRecommendation" target="aiRecommendation" />
           <zeebe:output source="=evidence.aiConfidence" target="aiConfidence" />
