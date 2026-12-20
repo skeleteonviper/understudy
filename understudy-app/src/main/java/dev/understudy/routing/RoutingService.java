@@ -10,6 +10,7 @@ import dev.understudy.challenger.ChallengerStatus;
 import dev.understudy.config.UnderstudyProperties;
 import dev.understudy.domain.TaskRef;
 import dev.understudy.metrics.UnderstudyMetrics;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
@@ -73,6 +74,11 @@ public class RoutingService {
     return decision;
   }
 
+  /** Whether a process asked this challenger version for a route since then, which shows its graduation is deployed. */
+  public boolean routedSince(TaskRef task, int challengerVersion, Instant since) {
+    return routings.routedSince(task, challengerVersion, since);
+  }
+
   public Map<Route, Long> counts(TaskRef task) {
     return routings.counts(task);
   }
@@ -90,6 +96,12 @@ public class RoutingService {
     if (challenger.status() != ChallengerStatus.GRADUATED) {
       return new RouteDecision(RouteCause.NOT_GRADUATED,
           "challenger v%d is %s".formatted(challenger.version(), challenger.status()), null);
+    }
+    if (challenger.pause() != null) {
+      return new RouteDecision(RouteCause.PROCESS_CHANGED, challenger.pause().reason(), null);
+    }
+    if (challengers.learningRestarted(challenger)) {
+      return new RouteDecision(RouteCause.LEARNING_RESTARTED, "learn-from changed since training", null);
     }
     if (!(understudyResult instanceof Map<?, ?> result)) {
       return new RouteDecision(RouteCause.NO_RESULT, "no challenger result", null);

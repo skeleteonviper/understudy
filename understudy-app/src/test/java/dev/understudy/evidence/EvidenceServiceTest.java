@@ -81,7 +81,7 @@ class EvidenceServiceTest {
    */
   @BeforeEach
   void history() {
-    first = challengerRows.insert(TASK, 1, Fixtures.tree(), new Backtest(40, 10, 0.9, 0.8, 1), null, "trained on 50 decisions")
+    first = challengerRows.insert(TASK, 1, Fixtures.tree(), new Backtest(40, 10, 0.9, 0.8, 1), null, null, "trained on 50 decisions")
         .orElseThrow();
     predict(101, Map.of("claimAmount", 300, "claimType", "GLASS"), Optional.of(new Verdict(APPROVE, 0.95, "R1")));
     decide(101, Map.of("claimAmount", 300, "claimType", "GLASS"), APPROVE);
@@ -99,7 +99,7 @@ class EvidenceServiceTest {
     routings.insert(TASK, 1, 7003L, new RouteDecision(RouteCause.NO_RESULT, "no challenger result", null));
     Challenger demoted = challengerRows.updateStatus(graduated, ChallengerStatus.DEMOTED, "manual: new regulation");
     challengerRows.updateStatus(demoted, ChallengerStatus.RETIRED, "replaced by v2");
-    challengerRows.insert(TASK, 2, Fixtures.tree(), new Backtest(60, 15, 0.8, 0.7, 0.9), null, "trained on 75 decisions");
+    challengerRows.insert(TASK, 2, Fixtures.tree(), new Backtest(60, 15, 0.8, 0.7, 0.9), null, null, "trained on 75 decisions");
     routings.insert(TASK, 2, 7004L, new RouteDecision(RouteCause.NOT_GRADUATED, "challenger v2 is SHADOW", null));
   }
 

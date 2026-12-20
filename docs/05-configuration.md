@@ -30,6 +30,7 @@ Each entry opts one user task into learning. Understudy reads and stores only th
 | `limits` | no | Bounds for numeric inputs, for example `claimAmount: {min: 0, max: 5000}`. A case outside them always goes to a person |
 | `readings` | no | Inputs a language model reads from free text. See [free text](#free-text-understudyreader) |
 | `when-missing` | no | What a missing input counts as, for example `priorClaims: 0`. Without it, a case with a missing input always goes to a person |
+| `learn-from` | no | Learn only from tasks created at or after this time, for example `2026-12-20T00:00:00Z`. Set it when the rules or the process changed, so that older decisions no longer teach the wrong thing; then train a new challenger. A challenger trained with another date stops deciding at once |
 | `tenant-id` | no | Camunda tenant of the process, default `<default>`. The same process in two tenants needs two policies and never shares evidence. The tenant must be listed in `understudy.workers.tenant-ids` |
 
 Default (the demo task):
@@ -133,6 +134,7 @@ The three model files must still be deployed together in one deployment.
 | `drift-window` | `30` | at least 10 | Number of most recent audited confident decisions the drift check looks at. |
 | `proven-agreement` | `0.95` | 0.5 to below 1.0 | Agreement that must be proven with 95% certainty, not just measured, to graduate. 0.95 needs at least 59 checked decisions, 0.99 at least 299. |
 | `min-rule-decisions` | `20` | at least 1 | Checked confident decisions each single rule needs before it may decide on its own. |
+| `process-check-interval` | `PT30S` | | How often Understudy checks whether another version of a graduated process was deployed ([changing the process](07-graduation-and-safety.md#changing-the-process-after-graduation)). |
 | `four-eyes` | `false` | | Whether the person who graduated a challenger is barred from deploying it. |
 
 How these are used is explained in [graduation and safety](07-graduation-and-safety.md). Setting `human-sample-rate` to `0` turns off auditing, and with it drift detection; it is allowed but not recommended.

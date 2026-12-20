@@ -9,6 +9,8 @@ import java.time.Instant;
  * One trained version of a task's challenger model, with its status and backtest.
  *
  * @param reader the language model and questions its text inputs come from, or null when it reads no text
+ * @param learnFrom the policy's learn-from date when it was trained, or null when it learned from every decision
+ * @param pause why it may not decide although it is graduated, or null
  */
 public record Challenger(
     long id,
@@ -20,7 +22,16 @@ public record Challenger(
     Backtest backtest,
     String reader,
     Instant createdAt,
-    Instant statusChangedAt) {
+    Instant statusChangedAt,
+    Instant learnFrom,
+    Pause pause) {
+
+  /**
+   * Another process model was deployed than the one the graduation was approved for.
+   *
+   * @param processVersion the version of the process that caused it
+   */
+  public record Pause(int processVersion, String reason) {}
 
   /** DMN decision id used for every version of this task's challenger. */
   public String decisionId() {

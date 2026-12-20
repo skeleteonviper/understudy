@@ -145,6 +145,32 @@ public class BpmnGraduator {
     return element;
   }
 
+  /**
+   * The models for another challenger version of a task that is graduated already: the process stays as it is and
+   * only the child process is generated anew, with the person's task taken from the child deployed today.
+   *
+   * @param parentXml the deployed process, which calls the generated child
+   * @param childXml the deployed child process
+   * @throws NotFoundException when the child has no element with the task's id
+   */
+  public GraduatedModels renew(String parentXml, String childXml, GraduationSpec spec) {
+    refuseDeploymentBindings(SecureXml.parse(parentXml), spec.task());
+    Element userTask = graduatableUserTask(SecureXml.parse(childXml), spec.task().inProcess(spec.childProcessId()));
+    GraduatedModels models =
+        new GraduatedModels(parentXml, spec.childProcessId(), SecureXml.serialize(childProcess(userTask, spec)));
+    validate(models.childXml(), "child process " + spec.childProcessId());
+    log.info("Generated process {} again for challenger v{}", spec.childProcessId(), spec.challengerVersion());
+    return models;
+  }
+
+  /** Whether the task's element calls the generated child process in this model. */
+  public boolean callsDecision(String bpmnXml, TaskRef task) {
+    return elements(SecureXml.parse(bpmnXml).getElementsByTagNameNS(ZEEBE_NS, "calledElement")).stream()
+        .filter(called -> GraduationSpec.childProcessId(task).equals(called.getAttribute("processId")))
+        .map(called -> (Element) called.getParentNode().getParentNode())
+        .anyMatch(activity -> task.elementId().equals(activity.getAttribute("id")));
+  }
+
   /** Whether people still decide the task in this model; after graduation a call activity has its id. */
   public boolean hasUserTask(String bpmnXml, TaskRef task) {
     return elements(SecureXml.parse(bpmnXml).getElementsByTagNameNS(BPMN_NS, "userTask")).stream()

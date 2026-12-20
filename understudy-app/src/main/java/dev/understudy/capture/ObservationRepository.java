@@ -4,6 +4,7 @@ import dev.understudy.domain.TaskRef;
 import dev.understudy.learning.Example;
 import java.sql.Timestamp;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -92,22 +93,28 @@ public class ObservationRepository {
         .update();
   }
 
-  /** Past decisions with inputs and outcome, oldest first: the training data for a challenger. */
-  public List<Example> decidedExamples(TaskRef task) {
+  /**
+   * Past decisions with inputs and outcome, oldest first: the training data for a challenger.
+   *
+   * @param from only tasks created at or after it count, or null for all
+   */
+  public List<Example> decidedExamples(TaskRef task, Instant from) {
     return jdbc.sql("""
             SELECT inputs, outcome FROM observation
-            WHERE task_ref = :task AND status = 'DECIDED' AND inputs IS NOT NULL AND outcome IS NOT NULL
+            WHERE task_ref = :task AND status = 'DECIDED' AND inputs IS NOT NULL AND outcome IS NOT NULL AND created_at >= :from
             ORDER BY closed_at, user_task_key""")
         .param("task", task.toString())
+        .param("from", Timestamp.from(from == null ? Instant.EPOCH : from))
         .query((row, index) -> new Example(json.readValue(row.getString("inputs"), INPUTS), row.getString("outcome")))
         .list();
   }
 
-  public long countDecided(TaskRef task) {
+  public long countDecided(TaskRef task, Instant from) {
     return jdbc.sql("""
             SELECT COUNT(*) FROM observation
-            WHERE task_ref = :task AND status = 'DECIDED' AND inputs IS NOT NULL AND outcome IS NOT NULL""")
+            WHERE task_ref = :task AND status = 'DECIDED' AND inputs IS NOT NULL AND outcome IS NOT NULL AND created_at >= :from""")
         .param("task", task.toString())
+        .param("from", Timestamp.from(from == null ? Instant.EPOCH : from))
         .query(Long.class)
         .single();
   }

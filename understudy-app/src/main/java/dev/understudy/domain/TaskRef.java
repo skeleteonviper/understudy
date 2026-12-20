@@ -28,6 +28,11 @@ public record TaskRef(String processId, String elementId, String tenantId) {
     return new TaskRef(processId, elementId, tenant);
   }
 
+  /** The element with the same id in another process of the same tenant. */
+  public TaskRef inProcess(String process) {
+    return new TaskRef(process, elementId, tenantId);
+  }
+
   /** A user task of the default tenant. */
   public TaskRef(String processId, String elementId) {
     this(processId, elementId, DEFAULT_TENANT);

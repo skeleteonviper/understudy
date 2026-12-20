@@ -15,6 +15,10 @@ public enum RouteCause {
   LOW_CONFIDENCE(Route.HUMAN),
   /** Another language model reads the text than the one the evidence was gathered with. */
   READER_CHANGED(Route.HUMAN),
+  /** The policy learns from another date on than the challenger did. */
+  LEARNING_RESTARTED(Route.HUMAN),
+  /** Another process model was deployed than the approved one, and nobody has confirmed it yet. */
+  PROCESS_CHANGED(Route.HUMAN),
   /** The single rule has too little evidence, lost it, or takes a decision reserved for people. */
   RULE_NOT_ALLOWED(Route.HUMAN),
   AUDIT_SAMPLE(Route.HUMAN),

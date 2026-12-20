@@ -159,7 +159,7 @@ Response `200`:
   "thresholds": {
     "minConfidence": 0.9, "agreementThreshold": 0.95, "minShadowDecisions": 50,
     "humanSampleRate": 0.05, "demotionThreshold": 0.9, "driftWindow": 30,
-    "provenAgreement": 0.95, "minRuleDecisions": 20, "fourEyes": false
+    "provenAgreement": 0.95, "minRuleDecisions": 20, "fourEyes": false, "processCheckInterval": "PT30S"
   },
   "rules": {
     "inputs": [ { "name": "claimAmount", "feelType": "number" }, { "name": "priorClaims", "feelType": "number" } ],
@@ -192,7 +192,7 @@ Errors: `404` if the task is neither configured nor ever observed; `400` if `{ta
 
 ## POST /api/tasks/{task}/challengers
 
-Trains a new challenger version from every decision recorded so far. It starts in `SHADOW`. A previous non-graduated version is retired, and its shadow evidence does not carry over.
+Trains a new challenger version from every decision recorded so far, or since the policy's `learn-from` date. It starts in `SHADOW`. A previous non-graduated version is retired, and its shadow evidence does not carry over.
 
 ```bash
 curl -u understudy:understudy -X POST http://localhost:8090/api/tasks/claim-triage:triage-claim/challengers
@@ -204,6 +204,22 @@ Response `201`: the challenger, in the same shape as `challenger` in the scoreca
 |---|---|
 | 404 | No policy is configured for the task |
 | 409 | The current challenger is `GRADUATED` (demote first); fewer than `min-training-decisions` decisions; no decision has a complete, consistently typed set of inputs; another request trained the same task at the same moment |
+
+## POST /api/tasks/{task}/process-confirmation
+
+Ends a pause: the operator has checked the changed process, and the graduated decision still fits it ([when to confirm](07-graduation-and-safety.md#changing-the-process-after-graduation)). While a task is paused its `stage` is `PAUSED` and `challenger.pause` holds `processVersion` and `reason`.
+
+```bash
+curl -u understudy:understudy -X POST -H 'Content-Type: application/json' -d '{"processVersion": 7}' \
+  http://localhost:8090/api/tasks/claim-triage:triage-claim/process-confirmation
+```
+
+Response `204`.
+
+| Status | When |
+|---|---|
+| 404 | No challenger has been trained |
+| 409 | The challenger is not paused; another version was deployed meanwhile; the process does not use the graduated decision |
 
 ## GET /api/tasks/{task}/challenger.dmn
 

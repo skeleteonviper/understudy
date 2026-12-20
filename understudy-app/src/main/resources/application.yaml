@@ -73,6 +73,7 @@ understudy:
     drift-window: 30              # recent audited decisions the demotion check looks at
     proven-agreement: 0.95        # agreement that must be proven, not just measured (95% certainty)
     min-rule-decisions: 20        # checked decisions each rule needs before it may decide on its own
+    process-check-interval: PT30S # how often a graduated task's process is checked for another deployed version
     four-eyes: false              # true: whoever graduates a challenger may not deploy it
 
   # Tasks Understudy learns from. Only the listed variables are ever read or stored.

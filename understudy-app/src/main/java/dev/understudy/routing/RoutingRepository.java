@@ -36,6 +36,18 @@ public class RoutingRepository {
         .update();
   }
 
+  public boolean routedSince(TaskRef task, int challengerVersion, Instant since) {
+    return jdbc.sql("""
+            SELECT 1 FROM routing
+            WHERE task_ref = :task AND challenger_version = :version AND created_at >= :since LIMIT 1""")
+        .param("task", task.toString())
+        .param("version", challengerVersion)
+        .param("since", Timestamp.from(since))
+        .query(Integer.class)
+        .optional()
+        .isPresent();
+  }
+
   private static String truncate(String reason) {
     return reason.length() <= MAX_REASON_LENGTH ? reason : reason.substring(0, MAX_REASON_LENGTH);
   }

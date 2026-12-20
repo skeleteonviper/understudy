@@ -66,6 +66,9 @@ public class TaskController {
   /** Why a person pulled a graduated task back; stored with the challenger's status. */
   public record DemotionRequest(@NotBlank @Size(max = 500) String reason) {}
 
+  /** @param processVersion the deployed version the operator checked */
+  public record ProcessConfirmation(@NotNull Integer processVersion) {}
+
   public record ReviewRequest(@NotNull Review right, @NotBlank @Size(max = 500) String note) {}
 
   @GetMapping
@@ -125,6 +128,13 @@ public class TaskController {
     ChallengerView demoted = ChallengerView.of(challengers.demote(ref, request.reason().strip()));
     metrics.demoted(ref, Demotion.MANUAL);
     return demoted;
+  }
+
+  /** The operator has checked the changed process: the graduated decision still fits it and decides again. */
+  @PostMapping("/{task}/process-confirmation")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void confirmProcess(@PathVariable String task, @Valid @RequestBody ProcessConfirmation request) {
+    graduation.confirmProcess(TaskRef.parse(task), request.processVersion());
   }
 
   /** A second person's judgement on a case where the challenger and the person who decided it disagreed. */

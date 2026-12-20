@@ -90,6 +90,19 @@ class RoutingServiceTest {
     assertThat(routing.route(TASK, 1, INSTANCE, CONFIDENT).cause()).isEqualTo(RouteCause.RULE_NOT_ALLOWED);
   }
 
+  @Test
+  void sendsEverythingToPeopleWhileTheProcessIsUnconfirmedOrLearningRestarted() {
+    Challenger graduated = Fixtures.challenger(1, ChallengerStatus.GRADUATED);
+    when(challengers.current(TASK)).thenReturn(Optional.of(new Challenger(
+        1, TASK, 1, graduated.status(), null, graduated.tree(), graduated.backtest(), null, graduated.createdAt(),
+        graduated.statusChangedAt(), null, new Challenger.Pause(4, "process version 4 differs"))));
+    assertHuman(1, CONFIDENT, RouteCause.PROCESS_CHANGED, "process version 4 differs");
+
+    Challenger outdated = current(1, ChallengerStatus.GRADUATED);
+    when(challengers.learningRestarted(outdated)).thenReturn(true);
+    assertHuman(1, CONFIDENT, RouteCause.LEARNING_RESTARTED, "learn-from changed since training");
+  }
+
   private Challenger current(int version, ChallengerStatus status) {
     Challenger challenger = Fixtures.challenger(version, status);
     when(challengers.current(TASK)).thenReturn(Optional.of(challenger));

@@ -11,6 +11,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -125,6 +127,7 @@ public record UnderstudyProperties(
    *     goes to a person
    * @param tenantId the Camunda tenant of the process; each tenant needs its own policy
    * @param readings inputs a language model reads from free text, by input name
+   * @param learnFrom learn only from tasks created at or after it, because older decisions followed other rules
    */
   public record TaskPolicy(
       @NotBlank String processId,
@@ -135,9 +138,11 @@ public record UnderstudyProperties(
       Map<@NotBlank String, @NotNull Range> limits,
       Map<@NotBlank String, @NotNull @Valid Reading> readings,
       Map<@NotBlank String, @NotNull Object> whenMissing,
-      @DefaultValue(TaskRef.DEFAULT_TENANT) String tenantId) {
+      @DefaultValue(TaskRef.DEFAULT_TENANT) String tenantId,
+      Instant learnFrom) {
 
     public TaskPolicy {
+      learnFrom = learnFrom == null ? null : learnFrom.truncatedTo(ChronoUnit.MICROS); // as the database keeps it
       limits = limits == null ? Map.of() : Map.copyOf(limits);
       whenMissing = whenMissing == null ? Map.of() : Map.copyOf(whenMissing);
       readings = readings == null ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(readings));
@@ -176,6 +181,7 @@ public record UnderstudyProperties(
    * @param provenAgreement the agreement that must be proven: the lowest true agreement the number of checked
    *     decisions still allows, with 95% certainty. This is what makes a small sample insufficient
    * @param minRuleDecisions checked decisions each single rule needs before it may decide on its own
+   * @param processCheckInterval how often Understudy checks whether another version of a graduated process was deployed
    * @param fourEyes whether another person than the one who graduated a challenger must deploy it
    * @param minShadowDecisions confident shadow predictions needed before graduation is allowed
    * @param humanSampleRate share of confident cases still sent to people after graduation (audit)
@@ -191,7 +197,8 @@ public record UnderstudyProperties(
       @Min(10) @DefaultValue("30") int driftWindow,
       @DecimalMin("0.5") @DecimalMax(value = "1.0", inclusive = false) @DefaultValue("0.95") double provenAgreement,
       @Min(1) @DefaultValue("20") int minRuleDecisions,
-      @DefaultValue("false") boolean fourEyes) {}
+      @DefaultValue("false") boolean fourEyes,
+      @NotNull @DefaultValue("PT30S") Duration processCheckInterval) {}
 
   public Optional<TaskPolicy> policy(TaskRef ref) {
     return tasks.stream().filter(policy -> policy.ref().equals(ref)).findFirst();

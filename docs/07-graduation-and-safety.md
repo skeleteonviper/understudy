@@ -126,11 +126,13 @@ For every case, the generated process evaluates the DMN, then asks Understudy's 
 
 1. the task's current challenger is the version the process was built from;
 2. that challenger is `GRADUATED`;
-3. the DMN returned a decision (no guard rule matched: every input is present, of the expected type and within the familiar range);
-4. its confidence is at least `min-confidence`;
-5. the language model and questions behind its text inputs, if any, are the ones it was proven with;
-6. the rule that decided has enough evidence of its own, and its decision is not in the policy's `people-only` list;
-7. the case is not drawn for the audit sample.
+3. the process around it is the approved one, or an operator confirmed the change;
+4. it was trained with the policy's present `learn-from` date;
+5. the DMN returned a decision (no guard rule matched: every input is present, of the expected type and within the familiar range);
+6. its confidence is at least `min-confidence`;
+7. the language model and questions behind its text inputs, if any, are the ones it was proven with;
+8. the rule that decided has enough evidence of its own, and its decision is not in the policy's `people-only` list;
+9. the case is not drawn for the audit sample.
 
 Otherwise a person decides, using a copy of the original user task with the same form and assignment. Every routing decision is stored with its reason in the `routing` table. The full list of reasons is in [architecture](04-architecture.md#routing).
 
@@ -173,6 +175,27 @@ Notes:
 - nothing is redeployed; the deployed process stays as it is;
 - the challenger keeps predicting in shadow mode.
 
+## Changing the process after graduation
+
+The evidence was gathered in one process. Change that process, and the decision may see other cases or inputs that mean something else. So Understudy compares every newly deployed version with the approved one, element by element:
+
+- **Nothing that matters changed** (layout, labels, documentation, annotations): nothing happens.
+- **Anything else changed:** the task is paused within `process-check-interval` [30 seconds] and people decide every case. The dashboard names the changed elements. Cases that arrive before the check still go by the old approval.
+- **An old copy without the graduated decision was deployed:** people decide anyway, because that version no longer asks Understudy. The task is shown as paused, so nobody has to wonder why.
+
+Then either **Confirm process** (the inputs still mean the same and the same kind of cases arrive) or demote. Deploying the approved model again ends the pause by itself.
+
+When you know that the change touches the decision:
+
+1. Demote, so people decide from the next case on.
+2. Deploy the new process, edited from the graduated BPMN.
+3. Set the policy's `learn-from` to that moment, restart Understudy and train once enough new decisions are there.
+4. Graduate and deploy when the new challenger has proven itself. The process stays as it is; only the child process and the DMN are generated anew.
+
+Understudy also refuses to deploy a proposal that would undo a change made to the process since it was generated.
+
+**What it cannot see:** it compares this process model only. If a job worker calculates `debtRatio` differently, or a decision table or called process elsewhere changes, the model looks the same. Demote before such changes; otherwise only the limits of the inputs and the audit sample can catch them.
+
 ## Rolling back
 
 | Goal | How |
@@ -189,7 +212,7 @@ A demoted challenger can be graduated again once it meets the readiness rules.
 
 - Fresh evidence is required. Besides the usual rules, the last `drift-window` confident decisions (all made after the drift that demoted it, since people decide every case while it is demoted) must reach `agreement-threshold`. Until they do, readiness lists a `demoted: ...` blocker.
 - Graduating again does not rewrite the process. The deployed child process routes by challenger version, so lifting the demotion is enough: cases go to the challenger again from the next one, without a new deployment. The proposal stored the first time stays as it is: a version's proposal is written once and never replaced.
-- If no proposal is stored for the version (it was graduated by a version of Understudy that wrote proposals to disk), a fresh proposal is generated instead. That needs the user task in the latest deployed process, so if the graduated version is deployed, redeploy the original process first.
+- If no proposal is stored for the version (it was graduated by a version of Understudy that wrote proposals to disk), a fresh proposal is generated instead. It is made for the process as it is deployed today.
 
 ## Limitations
 
