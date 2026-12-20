@@ -63,6 +63,8 @@ Route causes, in the order the route worker checks them (details in [architectur
 | `no_challenger` | `human` | The task has no challenger |
 | `stale_process` | `human` | The process was generated from another challenger version than the current one |
 | `not_graduated` | `human` | The challenger is demoted or retired: the kill switch is on |
+| `process_changed` | `human` | Paused: another process model was deployed and nobody has confirmed it. Worth an alert |
+| `learning_restarted` | `human` | `learn-from` changed; train a new challenger |
 | `no_result` | `human` | The DMN result is missing |
 | `abstained` | `human` | The DMN abstained: an input was missing |
 | `low_confidence` | `human` | Confidence below `min-confidence` |

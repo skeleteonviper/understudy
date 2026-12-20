@@ -2,6 +2,7 @@ package dev.understudy.scorecard;
 
 import dev.understudy.challenger.AgreementStats;
 import dev.understudy.challenger.Challenger;
+import dev.understudy.challenger.Challenger.Pause;
 import dev.understudy.challenger.ChallengerStatus;
 import dev.understudy.challenger.Readiness;
 import dev.understudy.domain.TaskRef;
@@ -51,6 +52,8 @@ public record TaskScorecard(
     READY,
     /** Confident cases are decided by the learned decision. */
     GRADUATED,
+    /** Graduated, but the process changed: people decide until an operator confirms the new version. */
+    PAUSED,
     /** Pulled back: people decide every case again. */
     DEMOTED
   }
@@ -67,6 +70,8 @@ public record TaskScorecard(
    * @param rules how many readable rules it consists of
    * @param features the inputs it actually uses
    * @param backtest how it did on the newest decisions it never saw
+   * @param learnFrom the date its training data starts at, or null when it learned from every decision
+   * @param pause why it may not decide although it is graduated, or null
    */
   public record ChallengerView(
       int version,
@@ -77,7 +82,9 @@ public record TaskScorecard(
       List<String> features,
       Backtest backtest,
       Instant createdAt,
-      Instant statusChangedAt) {
+      Instant statusChangedAt,
+      Instant learnFrom,
+      Pause pause) {
 
     public static ChallengerView of(Challenger challenger) {
       return new ChallengerView(
@@ -89,7 +96,9 @@ public record TaskScorecard(
           List.copyOf(challenger.tree().features().keySet()),
           challenger.backtest(),
           challenger.createdAt(),
-          challenger.statusChangedAt());
+          challenger.statusChangedAt(),
+          challenger.learnFrom(),
+          challenger.pause());
     }
   }
 

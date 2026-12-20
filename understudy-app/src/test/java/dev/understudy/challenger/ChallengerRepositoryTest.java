@@ -26,7 +26,7 @@ class ChallengerRepositoryTest {
 
   @Test
   void storesTheTreeAndBacktestAsJsonAndReadsThemBack() {
-    challengers.insert(TASK, 1, Fixtures.tree(), backtest, null, "trained on 50 decisions");
+    challengers.insert(TASK, 1, Fixtures.tree(), backtest, null, null, "trained on 50 decisions");
 
     // a fresh repository has an empty cache, so this reads and parses the stored JSON
     Challenger loaded = new ChallengerRepository(database.jdbc(), database.json()).current(TASK).orElseThrow();
@@ -56,7 +56,7 @@ class ChallengerRepositoryTest {
   void aVersionClaimedByAConcurrentTrainingIsNotInsertedTwice() {
     Challenger first = insert(1);
 
-    assertThat(challengers.insert(TASK, 1, Fixtures.tree(), backtest, null, "trained again")).isEmpty();
+    assertThat(challengers.insert(TASK, 1, Fixtures.tree(), backtest, null, null, "trained again")).isEmpty();
     assertThat(challengers.current(TASK)).contains(first);
   }
 
@@ -91,6 +91,6 @@ class ChallengerRepositoryTest {
   }
 
   private Challenger insert(int version) {
-    return challengers.insert(TASK, version, Fixtures.tree(), backtest, null, "trained").orElseThrow();
+    return challengers.insert(TASK, version, Fixtures.tree(), backtest, null, null, "trained").orElseThrow();
   }
 }

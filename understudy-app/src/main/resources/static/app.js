@@ -11,6 +11,7 @@ const STAGE_LABELS = {
   SHADOW: 'Shadow',
   READY: 'Ready',
   GRADUATED: 'Graduated',
+  PAUSED: 'Paused',
   DEMOTED: 'Demoted',
 };
 
@@ -437,6 +438,7 @@ function policySection(detail) {
   return section('Policy',
     h('dl', { class: 'facts' },
       fact('Inputs (allow-list)', detail.policy.inputs.join(', ')),
+      detail.policy.learnFrom ? fact('Learns from', `tasks created since ${new Date(detail.policy.learnFrom).toLocaleString()}`) : null,
       fact('Decision variable', detail.policy.outcome)));
 }
 
@@ -448,7 +450,8 @@ function actionBar(detail) {
   const id = taskId(scorecard.task);
   const graduatable = scorecard.stage === 'READY' || (scorecard.stage === 'DEMOTED' && scorecard.readiness?.ready);
   const hasProposal = challenger && (challenger.status === 'GRADUATED' || challenger.status === 'DEMOTED');
-  const graduated = scorecard.stage === 'GRADUATED';
+  const paused = scorecard.stage === 'PAUSED';
+  const graduated = scorecard.stage === 'GRADUATED' || paused;
   // Changes need the operator role; viewers see them disabled and are told why.
   const viewer = !isOperator();
   return h('div', null,
@@ -462,6 +465,7 @@ function actionBar(detail) {
       actionButton('evidence', 'Download evidence', !challenger,
         () => download(taskPath(id, '/evidence.zip'), 'Evidence pack downloaded.')),
       actionButton('deploy', 'Deploy', viewer || !graduated, () => deploy(id, challenger)),
+      paused ? actionButton('confirm-process', 'Confirm process', viewer, () => confirmProcess(id, challenger), 'primary') : null,
       actionButton('demote', 'Demote', viewer || !graduated, () => demote(id, challenger), 'danger')),
     viewer ? h('p', { class: 'hint' },
       'You can view and download. Training, graduating, deploying and demoting need the operator role.') : null);
@@ -553,6 +557,20 @@ async function deploy(id, challenger) {
   const deployment = await (await api(taskPath(id, '/graduation/deployment'), { method: 'POST' })).json();
   const resources = deployment.resources.map((resource) => `${resource.id} v${resource.version}`).join(', ');
   return `Deployed as deployment ${deployment.deploymentKey}: ${resources}.`;
+}
+
+async function confirmProcess(id, challenger) {
+  const { processVersion, reason } = challenger.pause;
+  if (!await confirmAction({
+    title: `Does the decision still fit process version ${processVersion}?`,
+    message: `Paused because ${reason}. Confirm only if the decision's inputs still mean the same and the same kind of `
+      + 'cases arrive. Confident cases are then decided automatically again. If not, demote the challenger.',
+    confirmLabel: 'It still fits',
+  })) {
+    return null;
+  }
+  await api(taskPath(id, '/process-confirmation'), { method: 'POST', body: { processVersion } });
+  return `Process version ${processVersion} confirmed: challenger v${challenger.version} decides confident cases again.`;
 }
 
 async function demote(id, challenger) {

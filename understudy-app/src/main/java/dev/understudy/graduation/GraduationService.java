@@ -147,7 +147,8 @@ public class GraduationService {
    * {@code deployment}, which resolves only within the deployment the process came with.
    *
    * @throws NotFoundException when the task has no challenger or no proposal is stored for it
-   * @throws ConflictException when the challenger is not graduated or files of its proposal are missing
+   * @throws ConflictException when the challenger is not graduated, files of its proposal are missing, or the
+   *     process was changed since the proposal was made
    */
   public Deployment deploy(TaskRef task) {
     Challenger challenger = current(task);
@@ -170,6 +171,9 @@ public class GraduationService {
       throw new ConflictException("The graduation proposal of challenger v%d of %s is incomplete"
           .formatted(proposal.challengerVersion(), task), missing);
     }
+    String proposedXml = files.get(proposal.processFile());
+    ProcessDefinitionSource.Deployed latest = definitions.latest(task, null);
+    refuseOutdated(challenger, latest, proposedXml);
     DeploymentEvent event = client.newDeployResourceCommand()
         .addResourceBytes(bytes(files, proposal.decisionFile()), proposal.decisionFile())
         .addResourceBytes(bytes(files, proposal.childProcessFile()), proposal.childProcessFile())
@@ -185,6 +189,7 @@ public class GraduationService {
                 .map(process -> new DeployedResource(
                     "process", process.getBpmnProcessId(), process.getVersion(), process.getProcessDefinitionKey())))
         .toList();
+    approveForOtherTasks(task, ProcessModel.of(latest.xml()), ProcessModel.of(proposedXml));
     log.info("Deployed graduation of {} (challenger v{}) as deployment {}: {}",
         task, challenger.version(), event.getKey(), resources);
     return new Deployment(event.getKey(), resources);
@@ -216,10 +221,11 @@ public class GraduationService {
 
   private GraduationProposal graduate(Challenger challenger, TaskPolicy policy) {
     TaskRef task = challenger.task();
-    GraduationSpec spec = new GraduationSpec(
-        task, challenger.decisionId(), policy.outcome(), challenger.version(), properties.workers().routeJobType(),
-        policy.readings().isEmpty() ? null : properties.workers().readJobType());
-    GraduatedModels models = graduator.rewrite(definitions.latestXml(task), spec);
+    GraduationSpec spec = spec(challenger, policy);
+    String deployed = definitions.latestXml(task);
+    GraduatedModels models = graduator.callsDecision(deployed, task)
+        ? graduator.renew(deployed, definitions.latestXml(task.inProcess(spec.childProcessId())), spec)
+        : graduator.rewrite(deployed, spec);
     DecisionRules rules = DecisionRules.from(challenger.tree());
 
     GraduationProposal proposal = GraduationProposal.of(challenger);
@@ -234,6 +240,7 @@ public class GraduationService {
     // any nodes the second fails there and stores nothing.
     transactions.executeWithoutResult(status -> {
       challengers.markGraduated(challenger);
+      challengers.approveProcess(challenger, ProcessModel.of(models.parentXml()).elements());
       proposals.save(task, challenger.version(), files);
     });
     log.info("Graduated challenger v{} of {}; review its proposal and deploy it", challenger.version(), task);
@@ -243,13 +250,98 @@ public class GraduationService {
   /**
    * A demoted challenger that has earned graduation again is already deployed: its child process
    * still routes by its version, so lifting the demotion is enough. The deployed parent now holds a
-   * call activity instead of the user task, so it could not be rewritten a second time anyway.
+   * call activity instead of the user task, so there is nothing to rewrite. The fresh evidence comes from
+   * the process of today, so that is the one approved now.
    */
   private GraduationProposal regraduate(Challenger challenger) {
-    challengers.markGraduated(challenger);
+    ProcessModel today = ProcessModel.of(definitions.latestXml(challenger.task()));
+    transactions.executeWithoutResult(status -> {
+      challengers.markGraduated(challenger);
+      challengers.approveProcess(challenger, today.elements());
+    });
     log.info("Graduated challenger v{} of {} again; its deployed processes route to it from the next case",
         challenger.version(), challenger.task());
     return GraduationProposal.of(challenger);
+  }
+
+  private GraduationSpec spec(Challenger challenger, TaskPolicy policy) {
+    return new GraduationSpec(
+        challenger.task(), challenger.decisionId(), policy.outcome(), challenger.version(),
+        properties.workers().routeJobType(), policy.readings().isEmpty() ? null : properties.workers().readJobType());
+  }
+
+  boolean callsDecision(String processXml, TaskRef task) {
+    return graduator.callsDecision(processXml, task);
+  }
+
+  /** The process the graduation was approved for; before that was recorded, it was the one in the proposal. */
+  ProcessModel approvedProcess(Challenger challenger) {
+    return challengers.approvedProcess(challenger).map(ProcessModel::new).orElseGet(() -> {
+      GraduationProposal proposal = GraduationProposal.of(challenger);
+      return ProcessModel.of(storedFiles(proposal).get(proposal.processFile()));
+    });
+  }
+
+  /**
+   * An operator has checked a changed process and confirms that the graduated decision still fits it: the
+   * challenger decides again from the next case on.
+   *
+   * @param processVersion the version the operator looked at
+   * @throws NotFoundException when the task has no challenger
+   * @throws ConflictException when it is not paused, another version was deployed meanwhile, or the process
+   *     does not use the decision at all
+   */
+  public void confirmProcess(TaskRef task, int processVersion) {
+    Challenger challenger = current(task);
+    if (challenger.pause() == null) {
+      throw new ConflictException("Challenger v%d of %s is not paused".formatted(challenger.version(), task));
+    }
+    ProcessDefinitionSource.Deployed latest = definitions.latest(task, null);
+    if (latest.version() != processVersion) {
+      throw new ConflictException("The latest version of process '%s' is %d, not %d; check that one"
+          .formatted(task.processId(), latest.version(), processVersion));
+    }
+    if (!graduator.callsDecision(latest.xml(), task)) {
+      throw new ConflictException("Version %d of process '%s' does not use the graduated decision"
+          .formatted(latest.version(), task.processId()), List.of("demote, graduate again and deploy"));
+    }
+    ProcessModel confirmed = ProcessModel.of(latest.xml());
+    transactions.executeWithoutResult(status -> {
+      challengers.approveProcess(challenger, confirmed.elements());
+      challengers.resume(challenger, "process version %d confirmed".formatted(processVersion));
+    });
+  }
+
+  /**
+   * A proposal is made from one version of the process. Deploying it over a newer one would silently undo
+   * whatever was changed there.
+   */
+  private void refuseOutdated(Challenger challenger, ProcessDefinitionSource.Deployed latest, String proposedXml) {
+    TaskRef task = challenger.task();
+    TaskPolicy policy = properties.policy(task)
+        .orElseThrow(() -> new NotFoundException("No Understudy policy is configured for " + task));
+    String today = graduator.callsDecision(latest.xml(), task)
+        ? latest.xml()
+        : graduator.rewrite(latest.xml(), spec(challenger, policy)).parentXml();
+    List<String> changes = ProcessModel.of(proposedXml).changesTo(ProcessModel.of(today));
+    if (!changes.isEmpty()) {
+      throw new ConflictException("Version %d of process '%s' has changes that this proposal would undo; "
+          .formatted(latest.version(), task.processId()) + "demote and graduate again", changes);
+    }
+  }
+
+  /** Deploying a graduation changes the process for the other graduated tasks in it, too; that needs no confirmation. */
+  private void approveForOtherTasks(TaskRef deployed, ProcessModel before, ProcessModel after) {
+    properties.tasks().stream().map(TaskPolicy::ref)
+        .filter(other -> !other.equals(deployed) && other.processId().equals(deployed.processId())
+            && other.tenantId().equals(deployed.tenantId()))
+        .flatMap(other -> challengers.current(other).stream())
+        .filter(other -> other.status() == ChallengerStatus.GRADUATED)
+        .filter(other -> approvedProcess(other).changesTo(before).isEmpty())
+        .forEach(other -> transactions.executeWithoutResult(status -> {
+          challengers.approveProcess(other, after.elements());
+          challengers.resume(other, "the graduation of %s was deployed".formatted(deployed));
+        }));
   }
 
   /** A tree the DMN cannot express exactly (see {@link DmnExporter#export}) is a conflict, not a bad request. */

@@ -326,6 +326,11 @@ code {
   background: var(--ok-bg);
 }
 
+.badge-paused {
+  color: var(--warn);
+  background: var(--warn-bg);
+}
+
 .badge-demoted {
   color: var(--danger);
   background: var(--danger-bg);

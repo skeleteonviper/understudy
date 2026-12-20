@@ -200,6 +200,8 @@ People are the default. A case is routed `auto` only if all of these hold, check
 | The task has a current challenger | `no challenger` | `no_challenger` |
 | Its version equals the `understudy-challenger` header of the process | `process built from vN, current challenger is vM` | `stale_process` |
 | Its status is `GRADUATED` | `challenger vN is DEMOTED` (or `SHADOW`) | `not_graduated` |
+| No unconfirmed change of the process | `process version 7 differs from the approved one: changed review-late` | `process_changed` |
+| It was trained with the policy's present `learn-from` date | `learn-from changed since training` | `learning_restarted` |
 | `understudyResult` is present | `no challenger result` | `no_result` |
 | The DMN returned a decision (no guard rule matched) | `challenger abstained: missing or unfamiliar input: ...` | `abstained` |
 | Confidence is at least `min-confidence` | `confidence below 0.9` | `low_confidence` |
@@ -321,10 +323,13 @@ One row per user task seen.
 | `model` | text | The decision tree as JSON |
 | `backtest` | VARCHAR(4096) | Backtest metrics as JSON |
 | `created_at`, `status_changed_at` | timestamp with time zone | |
+| `learn_from` | timestamp with time zone | The policy's `learn-from` date it was trained with; null for every decision |
+| `approved_process` | text | The process model its graduation was approved for: a hash per BPMN element, as JSON |
+| `paused_version`, `paused_reason` | INT, VARCHAR(1000) | Set while it is paused because another process model was deployed |
 
 ### `challenger_status_change`
 
-Append-only history of every challenger status, written in the transaction of each status change. Challengers trained before V2 have no rows before their next change.
+Append-only history of every challenger status, written in the transaction of each status change. A pause and its end are rows from `GRADUATED` to `GRADUATED`. Challengers trained before V2 have no rows before their next change.
 
 | Column | Type | Meaning |
 |---|---|---|

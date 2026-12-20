@@ -29,6 +29,7 @@ A "no" is a result too: it tells you that the task needs more inputs, or people.
 - **Data:** Understudy stores only the variables you list, in your own database. Nothing leaves your network unless you switch on the text reader with an outside model.
 - **Leaving:** remove the listener and stop the service. Your processes do not change before step 4, and after it one call sends every case back to people.
 - **People:** tell the team what is measured. It is the task, not how well each person works.
+- **Changes:** tell the team to announce changes to the process. Understudy pauses when the model changes, but it cannot see a changed calculation behind it ([details](07-graduation-and-safety.md#changing-the-process-after-graduation)).
 - **Approval:** involve compliance early when the decision affects customers, and use the [stricter profile](07-graduation-and-safety.md#how-strict-should-it-be).
 
 Questions, or a pilot you would like to talk about: [open an issue](https://github.com/skeleteonviper/understudy/issues).

@@ -41,7 +41,7 @@ public class TrainingScheduler {
       TaskRef task = policy.ref();
       try {
         if (challengers.current(task).isEmpty()
-            && observations.countDecided(task) >= properties.learning().minTrainingDecisions()
+            && observations.countDecided(task, policy.learnFrom()) >= properties.learning().minTrainingDecisions()
             && challengers.trainFirst(task).isEmpty()) {
           log.debug("The first challenger of {} was trained by another replica", task);
         }

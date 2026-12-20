@@ -1,5 +1,6 @@
 package dev.understudy.challenger;
 
+import dev.understudy.challenger.Challenger.Pause;
 import dev.understudy.config.CurrentUser;
 import dev.understudy.domain.ConflictException;
 import dev.understudy.domain.TaskRef;
@@ -8,6 +9,7 @@ import dev.understudy.learning.DecisionTree;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Map;
@@ -17,6 +19,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -29,7 +32,11 @@ import tools.jackson.databind.json.JsonMapper;
 public class ChallengerRepository {
 
   private static final String COLUMNS =
-      "id, task_ref, version, status, status_reason, model, backtest, reader, created_at, status_changed_at";
+      "id, task_ref, version, status, status_reason, model, backtest, reader, created_at, status_changed_at,"
+          + " learn_from, paused_version, paused_reason";
+
+  /** Width of the reason columns. */
+  private static final int MAX_REASON_LENGTH = 1000;
 
   private final JdbcClient jdbc;
   private final JsonMapper json;
@@ -74,17 +81,18 @@ public class ChallengerRepository {
    * insert that comes second does nothing, and its caller gets an empty result rather than an error
    * that would abort the whole transaction on PostgreSQL.
    *
+   * @param learnFrom the date its training data starts at, or null for every decision
    * @param reason why it was trained, stored as its status reason
    * @return the challenger, or empty when a concurrent training already claimed this version
    */
   public Optional<Challenger> insert(
-      TaskRef task, int version, DecisionTree tree, Backtest backtest, String reader, String reason) {
+      TaskRef task, int version, DecisionTree tree, Backtest backtest, String reader, Instant learnFrom, String reason) {
     Instant now = now();
     KeyHolder key = new GeneratedKeyHolder();
     int inserted = jdbc.sql("""
             INSERT INTO challenger
-              (task_ref, version, status, status_reason, model, backtest, reader, created_at, status_changed_at)
-            VALUES (:task, :version, :status, :reason, :model, :backtest, :reader, :at, :at)
+              (task_ref, version, status, status_reason, model, backtest, reader, created_at, status_changed_at, learn_from)
+            VALUES (:task, :version, :status, :reason, :model, :backtest, :reader, :at, :at, :learnFrom)
             ON CONFLICT DO NOTHING""")
         .param("task", task.toString())
         .param("version", version)
@@ -93,6 +101,7 @@ public class ChallengerRepository {
         .param("model", json.writeValueAsString(tree))
         .param("backtest", json.writeValueAsString(backtest))
         .param("reader", reader)
+        .param("learnFrom", learnFrom == null ? null : Timestamp.from(learnFrom), Types.TIMESTAMP)
         .param("at", Timestamp.from(now))
         .update(key, "id");
     if (inserted == 0) {
@@ -102,22 +111,24 @@ public class ChallengerRepository {
     models.put(id, new Model(tree, backtest));
     recordStatusChange(id, null, ChallengerStatus.SHADOW, reason, now);
     return Optional.of(new Challenger(
-        id, task, version, ChallengerStatus.SHADOW, reason, tree, backtest, reader, now, now));
+        id, task, version, ChallengerStatus.SHADOW, reason, tree, backtest, reader, now, now,
+        learnFrom, null));
   }
 
   /**
    * Moves a challenger to a new status, but only from the status the caller saw, so two concurrent
    * transitions (say, a manual graduation and an automatic demotion, on any two nodes) cannot
    * silently overwrite each other: the second waits for the first's row lock and then matches no
-   * row. The change is appended to the status history; call it in the caller's transaction, so the
-   * status and its history always agree.
+   * row. A pause ends with the status it paused. The change is appended to the status history; call it
+   * in the caller's transaction, so the status and its history always agree.
    *
    * @throws ConflictException when the challenger changed status in the meantime
    */
   public Challenger updateStatus(Challenger challenger, ChallengerStatus status, String reason) {
     Instant now = now();
     int updated = jdbc.sql("""
-            UPDATE challenger SET status = :status, status_reason = :reason, status_changed_at = :at
+            UPDATE challenger SET status = :status, status_reason = :reason, status_changed_at = :at,
+              paused_version = NULL, paused_reason = NULL
             WHERE id = :id AND status = :expected""")
         .param("status", status.name())
         .param("reason", reason)
@@ -131,7 +142,61 @@ public class ChallengerRepository {
     }
     recordStatusChange(challenger.id(), challenger.status(), status, reason, now);
     return new Challenger(challenger.id(), challenger.task(), challenger.version(), status, reason,
-        challenger.tree(), challenger.backtest(), challenger.reader(), challenger.createdAt(), now);
+        challenger.tree(), challenger.backtest(), challenger.reader(), challenger.createdAt(), now,
+        challenger.learnFrom(), null);
+  }
+
+  /**
+   * Pauses a graduated challenger, or replaces the reason it is paused for.
+   *
+   * @return false when it is not graduated any more or already paused for this reason, e.g. by another node
+   */
+  public boolean pause(Challenger challenger, Pause pause) {
+    String reason = truncate(pause.reason());
+    return changePause(challenger, pause.processVersion(), reason, "paused: " + reason);
+  }
+
+  /** Returns false when the challenger was not paused (any more). */
+  public boolean resume(Challenger challenger, String reason) {
+    return changePause(challenger, null, null, "resumed: " + reason);
+  }
+
+  /** The history keeps a pause and its end as changes from GRADUATED to GRADUATED. */
+  private boolean changePause(Challenger challenger, Integer version, String reason, String history) {
+    int updated = jdbc.sql("""
+            UPDATE challenger SET paused_version = :version, paused_reason = :reason
+            WHERE id = :id AND status = 'GRADUATED' AND COALESCE(paused_reason, '') <> :previous""")
+        .param("version", version, Types.INTEGER)
+        .param("reason", reason, Types.VARCHAR)
+        .param("previous", reason == null ? "" : reason)
+        .param("id", challenger.id())
+        .update();
+    if (updated == 1) {
+      recordStatusChange(
+          challenger.id(), ChallengerStatus.GRADUATED, ChallengerStatus.GRADUATED, truncate(history), now());
+    }
+    return updated == 1;
+  }
+
+  /** Longer reasons are cut: a long list of changes must never keep a challenger from being paused. */
+  private static String truncate(String reason) {
+    return reason.length() <= MAX_REASON_LENGTH ? reason : reason.substring(0, MAX_REASON_LENGTH - 3) + "...";
+  }
+
+  /** The process model its graduation was approved for: element id to content hash. */
+  public Optional<Map<String, String>> approvedProcess(Challenger challenger) {
+    return jdbc.sql("SELECT approved_process FROM challenger WHERE id = :id AND approved_process IS NOT NULL")
+        .param("id", challenger.id())
+        .query(String.class)
+        .optional()
+        .map(stored -> json.readValue(stored, new TypeReference<Map<String, String>>() {}));
+  }
+
+  public void approveProcess(Challenger challenger, Map<String, String> process) {
+    jdbc.sql("UPDATE challenger SET approved_process = :process WHERE id = :id")
+        .param("process", json.writeValueAsString(process))
+        .param("id", challenger.id())
+        .update();
   }
 
   private void recordStatusChange(long challengerId, ChallengerStatus from, ChallengerStatus to, String reason, Instant at) {
@@ -147,15 +212,16 @@ public class ChallengerRepository {
         .update();
   }
 
-  /** Microseconds: the precision PostgreSQL and H2 store, so a returned challenger equals its reloaded self. */
-  /** Who brought the challenger into its present status. */
+  /** Who brought the challenger into its present status; pauses do not count. */
   public Optional<String> statusChangedBy(Challenger challenger) {
-    return jdbc.sql("SELECT changed_by FROM challenger_status_change WHERE challenger_id = :id ORDER BY id DESC LIMIT 1")
+    return jdbc.sql("SELECT changed_by FROM challenger_status_change WHERE challenger_id = :id"
+            + " AND from_status IS DISTINCT FROM status ORDER BY id DESC LIMIT 1")
         .param("id", challenger.id())
         .query((row, index) -> Optional.ofNullable(row.getString("changed_by")))
         .single();
   }
 
+  /** Microseconds: the precision PostgreSQL and H2 store, so a returned challenger equals its reloaded self. */
   private static Instant now() {
     return Instant.now().truncatedTo(ChronoUnit.MICROS);
   }
@@ -176,7 +242,10 @@ public class ChallengerRepository {
         parsed.backtest(),
         row.getString("reader"),
         row.getTimestamp("created_at").toInstant(),
-        row.getTimestamp("status_changed_at").toInstant());
+        row.getTimestamp("status_changed_at").toInstant(),
+        row.getTimestamp("learn_from") == null ? null : row.getTimestamp("learn_from").toInstant(),
+        row.getString("paused_reason") == null
+            ? null : new Pause(row.getInt("paused_version"), row.getString("paused_reason")));
   }
 
   /** The immutable, cacheable part of a challenger row. */

@@ -42,6 +42,7 @@ import io.camunda.client.api.response.DeploymentEvent;
 import io.camunda.client.api.response.Process;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -84,11 +85,12 @@ class GraduationServiceTest {
     // graduation files belong to a stored challenger version
     ChallengerRepository stored = new ChallengerRepository(database.jdbc(), database.json());
     for (int version = 1; version <= 3; version++) {
-      stored.insert(TASK, version, Fixtures.tree(), shadow.backtest(), null, "trained");
+      stored.insert(TASK, version, Fixtures.tree(), shadow.backtest(), null, null, "trained");
     }
     when(challengers.current(TASK)).thenReturn(Optional.of(shadow));
     when(challengers.liveStats(shadow)).thenReturn(new AgreementStats(20, 0, 20, 12, 12));
     when(definitions.latestXml(TASK)).thenReturn(ORIGINAL_XML);
+    when(definitions.latest(eq(TASK), any())).thenReturn(new ProcessDefinitionSource.Deployed(9, 3, ORIGINAL_XML));
     when(graduator.rewrite(eq(ORIGINAL_XML), any()))
         .thenReturn(new GraduatedModels(PARENT_XML, GraduationSpec.childProcessId(TASK), CHILD_XML));
   }
@@ -176,7 +178,7 @@ class GraduationServiceTest {
     verify(challengers).markGraduated(demoted);
     verify(graduator, never()).rewrite(any(), any());
     verifyNoInteractions(client);
-    assertThat(proposals.load(TASK, 3).get(layout.processFile())).isEqualTo("content of " + layout.processFile());
+    assertThat(proposals.load(TASK, 3).get(layout.processFile())).isEqualTo(stored(layout.processFile()));
   }
 
   @Test
@@ -189,7 +191,7 @@ class GraduationServiceTest {
 
     verify(graduator).rewrite(eq(ORIGINAL_XML), any());
     assertThat(proposals.load(TASK, 3)).containsOnlyKeys(layout.files());
-    assertThat(proposals.load(TASK, 3).get(layout.processFile())).isNotEqualTo("content of " + layout.processFile());
+    assertThat(proposals.load(TASK, 3).get(layout.processFile())).isEqualTo(PARENT_XML);
   }
 
   @Test
@@ -218,7 +220,7 @@ class GraduationServiceTest {
       }
     }
     Map<String, String> expected = new LinkedHashMap<>();
-    layout.files().forEach(file -> expected.put(TASK.slug() + "-v3/" + file, "content of " + file));
+    layout.files().forEach(file -> expected.put(TASK.slug() + "-v3/" + file, stored(file)));
     assertThat(entries).containsExactlyInAnyOrderEntriesOf(expected);
   }
 
@@ -296,7 +298,7 @@ class GraduationServiceTest {
         challengers, proposals, definitions, graduator, new DmnExporter(), new GraduationReport(), client,
         new TransactionTemplate(database.transactions()),
         new UnderstudyProperties(defaults.workers(), defaults.tasks(), defaults.learning(),
-            new Graduation(0.9, 0.95, 10, 0.05, 0.9, 10, 0.7, 1, true), defaults.reader(), defaults.git()));
+            new Graduation(0.9, 0.95, 10, 0.05, 0.9, 10, 0.7, 1, true, Duration.ofSeconds(30)), defaults.reader(), defaults.git()));
 
     assertThatThrownBy(() -> strict.deploy(TASK))
         .isInstanceOf(ConflictException.class)
@@ -336,12 +338,17 @@ class GraduationServiceTest {
 
   private void store(GraduationProposal proposal) {
     Map<String, String> files = new LinkedHashMap<>();
-    proposal.files().forEach(file -> files.put(file, "content of " + file));
+    proposal.files().forEach(file -> files.put(file, stored(file)));
     proposals.save(proposal.task(), proposal.challengerVersion(), files);
   }
 
-  private static byte[] content(String file) {
-    return aryEq(("content of " + file).getBytes(UTF_8));
+  /** The process has to be a model, because it is compared with the deployed one. */
+  private String stored(String file) {
+    return file.equals(layout.processFile()) ? PARENT_XML : "content of " + file;
+  }
+
+  private byte[] content(String file) {
+    return aryEq(stored(file).getBytes(UTF_8));
   }
 
   private DeploymentEvent deploymentEvent() {

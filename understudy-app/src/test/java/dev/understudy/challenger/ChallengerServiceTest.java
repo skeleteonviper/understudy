@@ -9,6 +9,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import dev.understudy.capture.ObservationRepository;
 import dev.understudy.capture.TaskEvent;
 import dev.understudy.capture.TaskEvent.Lifecycle;
+import dev.understudy.config.UnderstudyProperties;
+import dev.understudy.config.UnderstudyProperties.TaskPolicy;
 import dev.understudy.domain.ConflictException;
 import dev.understudy.domain.NotFoundException;
 import dev.understudy.domain.TaskRef;
@@ -207,6 +209,35 @@ class ChallengerServiceTest {
     assertThat(challengers.ruleEvidence(challenger)).as("10 of 11 is below 95%").noneMatch(RuleEvidence::automated);
   }
 
+  @Test
+  void learnsOnlyFromTasksCreatedSinceTheLearnFromDate() {
+    decideClaims(40);
+    Challenger old = challengers.train(TASK);
+    ChallengerService restarted = service(Instant.ofEpochSecond(1_700_000_000L + 15));
+
+    assertThat(restarted.learningRestarted(old)).isTrue();
+    assertThat(restarted.readiness(old).blockers()).contains("learn-from changed since training; train a new challenger");
+
+    Challenger trained = restarted.train(TASK);
+
+    assertThat(trained.tree().trainedOn()).isEqualTo(25);
+    assertThat(restarted.learningRestarted(restarted.current(TASK).orElseThrow())).isFalse();
+    assertThat(challengers.learningRestarted(trained)).isTrue(); // taking the date away again counts as well
+    assertThatThrownBy(() -> service(Instant.ofEpochSecond(1_700_000_000L + 35)).train(TASK))
+        .isInstanceOf(ConflictException.class)
+        .hasMessageContaining("has 5 decided tasks since 2023-11-14T22:13:55Z; training needs at least 10");
+  }
+
+  private ChallengerService service(Instant learnFrom) {
+    UnderstudyProperties plain = Fixtures.properties();
+    TaskPolicy policy = plain.tasks().getFirst();
+    TaskPolicy since = new TaskPolicy(policy.processId(), policy.elementId(), policy.inputs(), policy.outcome(),
+        policy.peopleOnly(), policy.limits(), policy.readings(), policy.whenMissing(), policy.tenantId(), learnFrom);
+    return new ChallengerService(new ChallengerRepository(database.jdbc(), database.json()), predictions, observations,
+        new UnderstudyProperties(plain.workers(), List.of(since), plain.learning(), plain.graduation(), plain.reader(),
+            plain.git()), Fixtures.metrics(registry));
+  }
+
   private void disagreement(Challenger challenger, long key, String person) {
     Map<String, Object> inputs = Map.of("claimAmount", 500, "claimType", "GLASS");
     observations.decide(
@@ -228,9 +259,9 @@ class ChallengerServiceTest {
   private ChallengerService replicaService(Replicas replicas) {
     ObservationRepository meetingObservations = new ObservationRepository(replicas.jdbc(), database.json()) {
       @Override
-      public List<Example> decidedExamples(TaskRef task) {
+      public List<Example> decidedExamples(TaskRef task, Instant from) {
         replicas.meet();
-        return super.decidedExamples(task);
+        return super.decidedExamples(task, from);
       }
     };
     return new ChallengerService(

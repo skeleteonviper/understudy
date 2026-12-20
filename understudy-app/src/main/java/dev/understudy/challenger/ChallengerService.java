@@ -15,6 +15,7 @@ import dev.understudy.learning.DecisionTree;
 import dev.understudy.learning.DecisionTreeLearner;
 import dev.understudy.learning.Example;
 import dev.understudy.metrics.UnderstudyMetrics;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -70,8 +71,8 @@ public class ChallengerService {
   }
 
   /**
-   * Learns a new challenger version from every decision recorded so far and puts it in shadow
-   * mode. The backtest trains on the older decisions and scores the newest ones, so the reported
+   * Learns a new challenger version from every decision recorded so far, or since the policy's
+   * learn-from date, and puts it in shadow mode. The backtest trains on the older decisions and scores the newest ones, so the reported
    * numbers describe how the model does on decisions it has not seen.
    *
    * @throws NotFoundException when the task has no policy
@@ -120,12 +121,12 @@ public class ChallengerService {
 
   private Learned learn(TaskRef task, TaskPolicy policy) {
     Learning learning = properties.learning();
-    List<Example> examples = observations.decidedExamples(task).stream()
+    List<Example> examples = observations.decidedExamples(task, policy.learnFrom()).stream()
         .map(example -> new Example(DecisionTree.filled(example.features(), policy.whenMissing()), example.label()))
         .toList();
     if (examples.size() < learning.minTrainingDecisions()) {
-      throw new ConflictException("%s has %d decided tasks; training needs at least %d"
-          .formatted(task, examples.size(), learning.minTrainingDecisions()));
+      throw new ConflictException("%s has %d decided tasks%s; training needs at least %d".formatted(task, examples.size(),
+          policy.learnFrom() == null ? "" : " since " + policy.learnFrom(), learning.minTrainingDecisions()));
     }
     DecisionTreeLearner learner = new DecisionTreeLearner(learning.maxDepth(), learning.minSamplesLeaf());
     try {
@@ -144,7 +145,8 @@ public class ChallengerService {
     DecisionTree tree = learned.tree();
     Backtest backtest = learned.backtest();
     Optional<Challenger> trained = challengers.insert(
-        task, version, tree, backtest, properties.readerOf(task), "trained on %d decisions".formatted(learned.examples()));
+        task, version, tree, backtest, properties.readerOf(task), learnFrom(task),
+        "trained on %d decisions".formatted(learned.examples()));
     trained.ifPresent(challenger -> {
       metrics.trained(task);
       log.info(
@@ -191,6 +193,9 @@ public class ChallengerService {
     }
     if (readerChanged(challenger)) {
       blockers.add("the language model or its questions changed since training; train a new challenger");
+    }
+    if (learningRestarted(challenger)) {
+      blockers.add("learn-from changed since training; train a new challenger");
     }
     long unreviewed = predictions.unreviewed(challenger.id(), graduation.minConfidence());
     if (unreviewed > 0) {
@@ -262,6 +267,42 @@ public class ChallengerService {
   /** Whether another language model or other questions now produce its text inputs: its evidence is then void. */
   public boolean readerChanged(Challenger challenger) {
     return !Objects.equals(challenger.reader(), properties.readerOf(challenger.task()));
+  }
+
+  /**
+   * Whether the policy's learn-from date is another one than it was trained with: it may then hold rules from
+   * decisions that no longer count.
+   */
+  public boolean learningRestarted(Challenger challenger) {
+    return !Objects.equals(challenger.learnFrom(), learnFrom(challenger.task()));
+  }
+
+  private Instant learnFrom(TaskRef task) {
+    return properties.policy(task).map(TaskPolicy::learnFrom).orElse(null);
+  }
+
+  /** The process model the challenger's graduation was approved for, if it is known. */
+  public Optional<Map<String, String>> approvedProcess(Challenger challenger) {
+    return challengers.approvedProcess(challenger);
+  }
+
+  public void approveProcess(Challenger challenger, Map<String, String> process) {
+    challengers.approveProcess(challenger, process);
+  }
+
+  /** Sends every case to people until {@link #resume}, without touching the evidence or the graduation. */
+  @Transactional
+  public void pause(Challenger challenger, int processVersion, String reason) {
+    if (challengers.pause(challenger, new Challenger.Pause(processVersion, reason))) {
+      log.warn("Paused challenger v{} of {}; people decide every case: {}", challenger.version(), challenger.task(), reason);
+    }
+  }
+
+  @Transactional
+  public void resume(Challenger challenger, String reason) {
+    if (challengers.resume(challenger, reason)) {
+      log.info("Challenger v{} of {} decides again: {}", challenger.version(), challenger.task(), reason);
+    }
   }
 
   /** Who brought the challenger into its present status, e.g. who graduated it. */

@@ -105,7 +105,7 @@ public class ScorecardService {
     }
     Challenger challenger = current.get();
     Readiness readiness = challengers.readiness(challenger);
-    Stage stage = stage(challenger.status(), readiness);
+    Stage stage = challenger.pause() == null ? stage(challenger.status(), readiness) : Stage.PAUSED;
     boolean everGraduated = challenger.status() == ChallengerStatus.GRADUATED
         || challenger.status() == ChallengerStatus.DEMOTED;
     return new TaskScorecard(
@@ -134,7 +134,8 @@ public class ScorecardService {
     if (!configured) {
       return "Not configured: add a policy for this task to start learning";
     }
-    long decided = observations.countDecided(task);
+    long decided = observations.countDecided(
+        task, properties.policy(task).map(TaskPolicy::learnFrom).orElse(null));
     int needed = properties.learning().minTrainingDecisions();
     return decided < needed
         ? "Collecting decisions: %d of %d needed to train".formatted(decided, needed)
@@ -148,6 +149,7 @@ public class ScorecardService {
       case GRADUATED -> routed.total() == 0
           ? "Graduated: deploy the generated models to start automating"
           : "Graduated: %s automated".formatted(percent(routed.automationRate()));
+      case PAUSED -> "Paused, people decide: " + challenger.pause().reason();
       case DEMOTED -> challenger.statusReason() == null ? "Demoted" : "Demoted: " + challenger.statusReason();
       case COLLECTING, NOT_CONFIGURED -> throw new IllegalStateException(stage + " has no challenger");
     };

@@ -53,7 +53,7 @@ class ScorecardServiceTest {
   @Test
   void collectingCountsTowardsTheFirstChallenger() {
     when(observations.volumes()).thenReturn(Map.of(TASK, new Volume(2, 7, 1)));
-    when(observations.countDecided(TASK)).thenReturn(7L);
+    when(observations.countDecided(TASK, null)).thenReturn(7L);
     when(observations.recentHandlingTimes(TASK, ScorecardService.HANDLING_TIME_SAMPLE))
         .thenReturn(List.of(Duration.ofMinutes(1), Duration.ofMinutes(3), Duration.ofMinutes(2)));
 
@@ -70,7 +70,7 @@ class ScorecardServiceTest {
   @Test
   void enoughDecisionsMeanTheFirstChallengerIsAboutToBeTrained() {
     when(observations.volumes()).thenReturn(Map.of(TASK, new Volume(0, 12, 0)));
-    when(observations.countDecided(TASK)).thenReturn(12L);
+    when(observations.countDecided(TASK, null)).thenReturn(12L);
 
     assertThat(service.all().getFirst().nextStep()).isEqualTo("Training the first challenger: 12 decisions collected");
   }
@@ -156,7 +156,7 @@ class ScorecardServiceTest {
   void demotedShowsWhy() {
     Instant now = Instant.now();
     Challenger demoted = new Challenger(1, TASK, 1, ChallengerStatus.DEMOTED, "drift: agreement fell to 80.0%",
-        Fixtures.tree(), Fixtures.challenger(1, ChallengerStatus.DEMOTED).backtest(), null, now, now);
+        Fixtures.tree(), Fixtures.challenger(1, ChallengerStatus.DEMOTED).backtest(), null, now, now, null, null);
     when(challengers.current(TASK)).thenReturn(Optional.of(demoted));
     when(challengers.readiness(demoted)).thenReturn(Readiness.of(List.of()));
     when(challengers.liveStats(demoted)).thenReturn(AgreementStats.NONE);
