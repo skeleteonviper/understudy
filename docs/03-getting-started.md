@@ -35,8 +35,8 @@ mvn -DskipTests package
 Expected: the build ends with `BUILD SUCCESS` and these two files exist:
 
 ```text
-understudy-app/target/understudy-app-0.4.0.jar
-understudy-demo/target/understudy-demo-0.4.0.jar
+understudy-app/target/understudy-app-0.5.0-SNAPSHOT.jar
+understudy-demo/target/understudy-demo-0.5.0-SNAPSHOT.jar
 ```
 
 To also run the tests, use `mvn verify` instead. See [CONTRIBUTING.md](../CONTRIBUTING.md).
@@ -74,13 +74,13 @@ Understudy connects to `http://localhost:8080` (REST) and `http://localhost:2650
 Windows (PowerShell):
 
 ```powershell
-java -jar understudy-app/target/understudy-app-0.4.0.jar
+java -jar understudy-app/target/understudy-app-0.5.0-SNAPSHOT.jar
 ```
 
 macOS / Linux:
 
 ```bash
-java -jar understudy-app/target/understudy-app-0.4.0.jar
+java -jar understudy-app/target/understudy-app-0.5.0-SNAPSHOT.jar
 ```
 
 Expected: the log ends with a line like `Started UnderstudyApplication in ... seconds` and Tomcat listens on port 8090. Leave this terminal open.
@@ -112,14 +112,14 @@ Windows (PowerShell):
 ```powershell
 $env:UNDERSTUDY_USER = "admin"
 $env:UNDERSTUDY_PASSWORD = "choose-a-long-password"
-java -jar understudy-app/target/understudy-app-0.4.0.jar
+java -jar understudy-app/target/understudy-app-0.5.0-SNAPSHOT.jar
 ```
 
 macOS / Linux:
 
 ```bash
 UNDERSTUDY_USER=admin UNDERSTUDY_PASSWORD='choose-a-long-password' \
-  java -jar understudy-app/target/understudy-app-0.4.0.jar
+  java -jar understudy-app/target/understudy-app-0.5.0-SNAPSHOT.jar
 ```
 
 Alternative: run Understudy in Docker next to Camunda instead of with `java -jar`:
@@ -139,13 +139,13 @@ Understudy is already configured to learn this task: inputs `claimAmount`, `clai
 Windows (PowerShell):
 
 ```powershell
-java -jar understudy-demo/target/understudy-demo-0.4.0.jar
+java -jar understudy-demo/target/understudy-demo-0.5.0-SNAPSHOT.jar
 ```
 
 macOS / Linux:
 
 ```bash
-java -jar understudy-demo/target/understudy-demo-0.4.0.jar
+java -jar understudy-demo/target/understudy-demo-0.5.0-SNAPSHOT.jar
 ```
 
 Expected demo output (claim ids and timings differ):
@@ -173,13 +173,13 @@ Why a second run is needed: the demo starts all its claims at once, so all 300 t
 Windows (PowerShell):
 
 ```powershell
-java -jar understudy-demo/target/understudy-demo-0.4.0.jar --demo.claims=150
+java -jar understudy-demo/target/understudy-demo-0.5.0-SNAPSHOT.jar --demo.claims=150
 ```
 
 macOS / Linux:
 
 ```bash
-java -jar understudy-demo/target/understudy-demo-0.4.0.jar --demo.claims=150
+java -jar understudy-demo/target/understudy-demo-0.5.0-SNAPSHOT.jar --demo.claims=150
 ```
 
 Every new task now gets a silent prediction, scored when the simulated handler completes it. Graduation needs at least 50 confident shadow predictions that agree with people at least 95% of the time, enough of them to prove that 95% is no luck, and a review of every confident disagreement (the defaults, see [configuration](05-configuration.md)). If the dashboard still shows "needs N more confident shadow decisions", run the demo again.
@@ -240,7 +240,7 @@ See [graduation and safety](07-graduation-and-safety.md) for what each step chec
 Run the demo again:
 
 ```bash
-java -jar understudy-demo/target/understudy-demo-0.4.0.jar --demo.claims=100
+java -jar understudy-demo/target/understudy-demo-0.5.0-SNAPSHOT.jar --demo.claims=100
 ```
 
 New claims start the new process version. Confident claims are decided by the DMN and never reach the team. The rest (uncertain cases and the 5% audit sample) reach the team through the copied user task in the child process. Because automated claims never reach the team, the demo ends with a warning that some claims never reached it. That is expected.
@@ -266,7 +266,7 @@ To exercise automatic drift demotion, the demo can switch the team to a newer po
 The second demo story is a bank's loan process. An AI agent (an ad-hoc sub-process) picks the tools it needs, such as the credit bureau or bank statements, and recommends a decision. A DMN table checks affordability and another service the identity, all in parallel. An underwriter then reviews the recommendation.
 
 ```bash
-java -jar understudy-demo/target/understudy-demo-0.4.0.jar --demo.story=loans --demo.claims=400
+java -jar understudy-demo/target/understudy-demo-0.5.0-SNAPSHOT.jar --demo.story=loans --demo.claims=400
 ```
 
 Understudy learns from `loan-application:review-recommendation` when underwriters simply confirm the AI and when they overrule it, for example because the loan is not affordable. Train, collect shadow evidence, review the disagreements and graduate it like the claims task. Two limits of its policy always hold: a person takes every rejection, and every loan above 35,000.
@@ -340,7 +340,7 @@ Windows (PowerShell):
 ```powershell
 $env:CAMUNDA_REST_ADDRESS = "http://localhost:18080"
 $env:CAMUNDA_GRPC_ADDRESS = "http://localhost:36500"
-java -jar understudy-app/target/understudy-app-0.4.0.jar
+java -jar understudy-app/target/understudy-app-0.5.0-SNAPSHOT.jar
 ```
 
 macOS / Linux:
@@ -348,7 +348,7 @@ macOS / Linux:
 ```bash
 export CAMUNDA_REST_ADDRESS=http://localhost:18080
 export CAMUNDA_GRPC_ADDRESS=http://localhost:36500
-java -jar understudy-app/target/understudy-app-0.4.0.jar
+java -jar understudy-app/target/understudy-app-0.5.0-SNAPSHOT.jar
 ```
 
 Set the same two variables in the terminal where you run the demo. When Understudy runs in Docker (`--profile app`), set `UNDERSTUDY_HOST_PORT` to change its host port.

@@ -8,9 +8,9 @@ Use any Spring Boot configuration source. The common ones:
 
 | Method | Example |
 |---|---|
-| Command line | `java -jar understudy-app-0.4.0.jar --understudy.graduation.min-confidence=0.95` |
+| Command line | `java -jar understudy-app-0.5.0-SNAPSHOT.jar --understudy.graduation.min-confidence=0.95` |
 | Environment variable | `UNDERSTUDY_GRADUATION_MINCONFIDENCE=0.95` |
-| Extra YAML file | `java -jar understudy-app-0.4.0.jar --spring.config.additional-location=file:./understudy.yaml` |
+| Extra YAML file | `java -jar understudy-app-0.5.0-SNAPSHOT.jar --spring.config.additional-location=file:./understudy.yaml` |
 
 Environment variable names follow Spring Boot's relaxed binding: upper case, `.` becomes `_`, and `-` is removed. For example `understudy.learning.max-depth` becomes `UNDERSTUDY_LEARNING_MAXDEPTH`.
 
@@ -437,7 +437,7 @@ Windows (PowerShell):
 ```powershell
 $env:UNDERSTUDY_DB_URL = "jdbc:postgresql://db.example.com:5432/understudy"
 $env:UNDERSTUDY_DB_PASSWORD = "..."
-java -jar understudy-app/target/understudy-app-0.4.0.jar
+java -jar understudy-app/target/understudy-app-0.5.0-SNAPSHOT.jar
 ```
 
 macOS / Linux:
@@ -445,7 +445,7 @@ macOS / Linux:
 ```bash
 UNDERSTUDY_DB_URL=jdbc:postgresql://db.example.com:5432/understudy \
 UNDERSTUDY_DB_PASSWORD=... \
-  java -jar understudy-app/target/understudy-app-0.4.0.jar
+  java -jar understudy-app/target/understudy-app-0.5.0-SNAPSHOT.jar
 ```
 
 All replicas share the one database, which holds all of Understudy's state, graduation proposals included. Understudy writes no files of its own. See [scaling](04-architecture.md#scaling-and-production).
