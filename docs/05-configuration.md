@@ -415,7 +415,7 @@ Use the next free index if the cluster already has global listeners.
 
 Global user task listeners can also be managed at run time, without a restart:
 
-- **Admin UI:** open the cluster's Admin, tab **Global Task Listeners**, and create a listener with the values in the table above.
+- **Admin UI:** open the cluster's Admin, page **Global user task listeners**, and create a listener with the values in the table above.
 - **Orchestration Cluster API:** `POST /v2/global-task-listeners` creates a listener. The body carries the same values (id, type, event types, `afterNonGlobal`, priority, retries); check the field names in the [API reference](https://docs.camunda.io/docs/apis-tools/orchestration-cluster-api-rest/specifications/create-global-task-listener/). With authorizations enabled, the caller needs `CREATE_TASK_LISTENER` on the `GLOBAL_LISTENER` resource type.
 
 See Camunda's [global user task listener configuration](https://docs.camunda.io/docs/components/concepts/global-user-task-listeners/configuration/).

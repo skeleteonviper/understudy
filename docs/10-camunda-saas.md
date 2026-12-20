@@ -120,7 +120,7 @@ Self-Managed clusters can define the listener in their configuration file (see [
 
 ### With the Admin UI
 
-Open the cluster's **Admin**, tab **Global Task Listeners**, create a listener and enter the values above.
+Open the cluster's **Admin**, page **Global user task listeners**, create a listener and enter the values above.
 
 **Unverified on SaaS:** the Camunda documentation describes this tab for the Orchestration Cluster Admin; we have not confirmed it is present and identical in a SaaS cluster's Admin.
 
