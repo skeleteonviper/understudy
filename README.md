@@ -7,6 +7,12 @@ Understudy watches how people complete Camunda 8 user tasks, learns a decision m
 
 Status: v0.4 (early, working end to end; no production reference yet). License: [Apache-2.0](LICENSE). Built for Camunda 8.10 (Orchestration Cluster, Java client, Spring Boot 4.2). It does not support Camunda 7.
 
+## See it in three minutes
+
+https://github.com/user-attachments/assets/730096e1-b58b-412d-a509-63e2cd779a3d
+
+How to connect Understudy to your own Camunda 8. Every step as text to copy: [docs/15-connect-your-camunda.md](docs/15-connect-your-camunda.md).
+
 ## The problem
 
 Many user tasks are routine decisions: triage a claim, approve a small refund, route a request. Teams want to automate them. Today that means someone writes rules or trains a model, and then the business asks: "How do we know it decides like our people do?"
@@ -165,6 +171,7 @@ understudy/
 | [12 Live issue desk](docs/12-live-issue-desk.md) | Real GitHub issues, Camunda's AI Agent connector, and the result of a first run |
 | [13 Home loans](docs/13-home-loans.md) | A complete bank process on real lending decisions, and what happened |
 | [14 Run a pilot](docs/14-pilot.md) | How to try Understudy on one of your own tasks |
+| [15 Connect your Camunda](docs/15-connect-your-camunda.md) | The five steps of the setup video, as text to copy |
 | [Helm chart](charts/understudy/README.md) | Installing on Kubernetes next to the Camunda 8 Helm chart, all values |
 | [Marketplace listing](docs/marketplace-listing.md) | Camunda Marketplace listing text (submission pending) |
 | [Contributing](CONTRIBUTING.md) | Build, tests, code standards, pull requests |
