@@ -31,11 +31,11 @@ public class PendingTextRepository {
   public void add(long userTaskKey, TaskRef task, Map<String, Object> texts) {
     jdbc.sql("""
             INSERT INTO pending_text (user_task_key, task_ref, texts, attempts, claimed_until)
-            VALUES (:key, :task, :texts, 0, :now) ON CONFLICT DO NOTHING""")
+            VALUES (:key, :task, :texts, 0, :never) ON CONFLICT DO NOTHING""")
         .param("key", userTaskKey)
         .param("task", task.toString())
         .param("texts", json.writeValueAsString(texts))
-        .param("now", Timestamp.from(Instant.now()))
+        .param("never", Timestamp.from(Instant.EPOCH)) // due at once, whatever the clocks of the replicas say
         .update();
   }
 

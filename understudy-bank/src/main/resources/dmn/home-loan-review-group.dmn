@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/"
+             xmlns:dmndi="https://www.omg.org/spec/DMN/20191111/DMNDI/"
+             xmlns:dc="http://www.omg.org/spec/DMN/20180521/DC/"
+             xmlns:modeler="http://camunda.org/schema/modeler/1.0"
+             xmlns:zeebe="http://camunda.org/schema/zeebe/1.0"
+             id="home-loan-policy" name="Home loan policy" namespace="http://understudy.dev/bank"
+             modeler:executionPlatform="Camunda Cloud" modeler:executionPlatformVersion="8.10.0">
+  <decision id="home-loan-review-group" name="Review group">
+    <extensionElements>
+      <zeebe:versionTag value="v1" />
+    </extensionElements>
+    <decisionTable id="review-group-table" hitPolicy="FIRST">
+      <input id="input-debtRatio" label="Debt as % of income">
+        <inputExpression id="input-debtRatio-expression" typeRef="number"><text>debtRatio</text></inputExpression>
+      </input>
+      <input id="input-loanToValue" label="Loans as % of the property">
+        <inputExpression id="input-loanToValue-expression" typeRef="number"><text>loanToValue</text></inputExpression>
+      </input>
+      <input id="input-amount" label="Amount">
+        <inputExpression id="input-amount-expression" typeRef="number"><text>amount</text></inputExpression>
+      </input>
+      <output id="output-group" label="Review group" name="reviewGroup" typeRef="string" />
+      <rule id="rule-1">
+        <description>The debt takes more than half of the income</description>
+        <inputEntry id="rule-1-in-1"><text>&gt; 50</text></inputEntry>
+        <inputEntry id="rule-1-in-2"><text>-</text></inputEntry>
+        <inputEntry id="rule-1-in-3"><text>-</text></inputEntry>
+        <outputEntry id="rule-1-out"><text>"senior-underwriters"</text></outputEntry>
+      </rule>
+      <rule id="rule-2">
+        <description>Almost no own money in the property</description>
+        <inputEntry id="rule-2-in-1"><text>-</text></inputEntry>
+        <inputEntry id="rule-2-in-2"><text>&gt; 95</text></inputEntry>
+        <inputEntry id="rule-2-in-3"><text>-</text></inputEntry>
+        <outputEntry id="rule-2-out"><text>"senior-underwriters"</text></outputEntry>
+      </rule>
+      <rule id="rule-3">
+        <description>Above the conforming loan limit of 2023</description>
+        <inputEntry id="rule-3-in-1"><text>-</text></inputEntry>
+        <inputEntry id="rule-3-in-2"><text>-</text></inputEntry>
+        <inputEntry id="rule-3-in-3"><text>&gt; 726200</text></inputEntry>
+        <outputEntry id="rule-3-out"><text>"senior-underwriters"</text></outputEntry>
+      </rule>
+      <rule id="rule-4">
+        <description>Everything else</description>
+        <inputEntry id="rule-4-in-1"><text>-</text></inputEntry>
+        <inputEntry id="rule-4-in-2"><text>-</text></inputEntry>
+        <inputEntry id="rule-4-in-3"><text>-</text></inputEntry>
+        <outputEntry id="rule-4-out"><text>"underwriters"</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+  <dmndi:DMNDI>
+    <dmndi:DMNDiagram id="home-loan-policy-diagram">
+      <dmndi:DMNShape id="review-group-shape" dmnElementRef="home-loan-review-group"><dc:Bounds x="160" y="100" width="180" height="80" /></dmndi:DMNShape>
+    </dmndi:DMNDiagram>
+  </dmndi:DMNDI>
+</definitions>

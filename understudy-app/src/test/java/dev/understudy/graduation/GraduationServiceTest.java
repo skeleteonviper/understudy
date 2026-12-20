@@ -167,15 +167,29 @@ class GraduationServiceTest {
   }
 
   @Test
-  void aDemotedChallengerWithAStoredProposalIsGraduatedAgainWithoutTouchingTheCluster() {
+  void aDemotedChallengerThatIsDeployedIsGraduatedAgainAsItIs() {
     Challenger demoted = demoted();
     store(layout);
 
     assertThat(service.propose(TASK)).isEqualTo(layout);
 
     verify(challengers).markGraduated(demoted);
-    verifyNoInteractions(definitions, graduator, client);
+    verify(graduator, never()).rewrite(any(), any());
+    verifyNoInteractions(client);
     assertThat(proposals.load(TASK, 3).get(layout.processFile())).isEqualTo("content of " + layout.processFile());
+  }
+
+  @Test
+  void aProposalThatIsNotDeployedIsReplacedByOneForTheProcessOfToday() {
+    demoted();
+    store(layout);
+    when(graduator.hasUserTask(ORIGINAL_XML, TASK)).thenReturn(true);
+
+    service.propose(TASK);
+
+    verify(graduator).rewrite(eq(ORIGINAL_XML), any());
+    assertThat(proposals.load(TASK, 3)).containsOnlyKeys(layout.files());
+    assertThat(proposals.load(TASK, 3).get(layout.processFile())).isNotEqualTo("content of " + layout.processFile());
   }
 
   @Test

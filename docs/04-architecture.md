@@ -272,7 +272,7 @@ The copied user task keeps the original element id. Its `understudy-task` header
 
 Both generated BPMN files are validated with Zeebe's BPMN model and design-time validators before they are returned.
 
-Graduation is refused (HTTP 409) when the element is not part of the process, is not a user task, is a job worker-based user task (no `zeebe:userTask`), or uses an embedded form (`camunda-forms:bpmn:` form key). It returns 404 if the element does not exist.
+Graduation is refused (HTTP 409) when the element is not part of the process, is not a user task, is a job worker-based user task (no `zeebe:userTask`), uses an embedded form (`camunda-forms:bpmn:` form key), or when another step binds a resource with `bindingType="deployment"`. It returns 404 if the element does not exist.
 
 ### DMN decision table
 

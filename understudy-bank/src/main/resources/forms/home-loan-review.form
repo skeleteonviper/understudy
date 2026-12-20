@@ -1,0 +1,121 @@
+{
+  "id": "home-loan-review-form",
+  "type": "default",
+  "schemaVersion": 19,
+  "executionPlatform": "Camunda Cloud",
+  "executionPlatformVersion": "8.10.0",
+  "components": [
+    {
+      "id": "heading",
+      "type": "text",
+      "text": "# Home loan {{applicationId}}"
+    },
+    {
+      "id": "amount-field",
+      "type": "number",
+      "key": "amount",
+      "label": "Amount",
+      "readonly": true
+    },
+    {
+      "id": "income-field",
+      "type": "number",
+      "key": "income",
+      "label": "Yearly income (thousands)",
+      "readonly": true
+    },
+    {
+      "id": "debtRatio-field",
+      "type": "number",
+      "key": "debtRatio",
+      "label": "Share of income that goes into debt (%)",
+      "readonly": true
+    },
+    {
+      "id": "loanToValue-field",
+      "type": "number",
+      "key": "loanToValue",
+      "label": "Loans as a share of the property value (%)",
+      "readonly": true
+    },
+    {
+      "id": "purpose-field",
+      "type": "textfield",
+      "key": "purpose",
+      "label": "Purpose",
+      "readonly": true
+    },
+    {
+      "id": "occupancy-field",
+      "type": "textfield",
+      "key": "occupancy",
+      "label": "Use of the property",
+      "readonly": true
+    },
+    {
+      "id": "decision",
+      "type": "radio",
+      "key": "underwritingDecision",
+      "label": "Decision",
+      "values": [
+        {
+          "label": "Approve",
+          "value": "APPROVE"
+        },
+        {
+          "label": "Deny",
+          "value": "DENY"
+        }
+      ],
+      "validate": {
+        "required": true
+      }
+    },
+    {
+      "id": "reasons",
+      "type": "checklist",
+      "key": "denialReasons",
+      "label": "Reasons for the refusal",
+      "values": [
+        {
+          "label": "Debt to income",
+          "value": "DEBT_TO_INCOME"
+        },
+        {
+          "label": "Employment history",
+          "value": "EMPLOYMENT_HISTORY"
+        },
+        {
+          "label": "Credit history",
+          "value": "CREDIT_HISTORY"
+        },
+        {
+          "label": "Collateral",
+          "value": "COLLATERAL"
+        },
+        {
+          "label": "Insufficient cash",
+          "value": "INSUFFICIENT_CASH"
+        },
+        {
+          "label": "Unverifiable information",
+          "value": "UNVERIFIABLE_INFORMATION"
+        },
+        {
+          "label": "Incomplete",
+          "value": "INCOMPLETE"
+        },
+        {
+          "label": "Other",
+          "value": "OTHER"
+        }
+      ],
+      "conditional": {
+        "hide": "=underwritingDecision != \"DENY\""
+      },
+      "validate": {
+        "required": true
+      }
+    }
+  ]
+}

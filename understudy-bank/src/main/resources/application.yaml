@@ -1,0 +1,35 @@
+# The bank's home loan service: workers, API and books. Example code, not part of Understudy itself.
+spring:
+  application:
+    name: understudy-bank
+  datasource:
+    # The PostgreSQL in docker/docker-compose.yaml; the bank keeps its tables in its own schema.
+    url: ${BANK_DB_URL:jdbc:postgresql://localhost:5432/understudy?currentSchema=bank}
+    username: ${BANK_DB_USER:understudy}
+    password: ${BANK_DB_PASSWORD:understudy}
+  flyway:
+    locations: classpath:db/bank
+    schemas: bank
+  threads:
+    virtual:
+      enabled: true
+
+server:
+  port: ${BANK_PORT:8095}
+  # The API has no login, so it only answers this machine. Put your own sign-in in front before you change this.
+  address: 127.0.0.1
+
+camunda:
+  client:
+    mode: self-managed
+    rest-address: ${CAMUNDA_REST_ADDRESS:http://localhost:8080}
+    grpc-address: ${CAMUNDA_GRPC_ADDRESS:http://localhost:26500}
+    auth:
+      method: ${CAMUNDA_AUTH_METHOD:none}
+
+# The branch sends real applications from the public HMDA register to the API above; see docs/13-home-loans.md.
+branch:
+  bank: http://localhost:${BANK_PORT:8095}
+  register: ${HMDA_REGISTER:hmda.csv} # downloaded from https://ffiec.cfpb.gov/data-browser
+  lender: 549300TLGCPJTEG3WN76 # EastRise Federal Credit Union, the lender with the most decisions in Vermont
+  seed: 2023                   # the register has no dates, so the order is shuffled once, always the same way

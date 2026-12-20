@@ -114,6 +114,7 @@ public class GraduationService {
           "Challenger v%d of %s is not ready to graduate".formatted(challenger.version(), task), readiness.blockers());
     }
     return challenger.status() == ChallengerStatus.DEMOTED && proposals.exists(task, challenger.version())
+        && !graduator.hasUserTask(definitions.latestXml(task), task) // else its proposal is not what runs today
         ? regraduate(challenger)
         : graduate(challenger, policy);
   }

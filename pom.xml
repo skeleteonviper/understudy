@@ -32,6 +32,7 @@
   <modules>
     <module>understudy-app</module>
     <module>understudy-demo</module>
+    <module>understudy-bank</module>
   </modules>
 
   <properties>

@@ -281,6 +281,20 @@ class BpmnGraduatorTest {
     }
 
     @Test
+    void otherStepsBoundToTheirDeployment() {
+      String bpmn = fixture("claims-triage.bpmn").replaceFirst("(<bpmn:process [^>]*>)", """
+          $1
+              <bpmn:businessRuleTask id="policy">
+                <bpmn:extensionElements>
+                  <zeebe:calledDecision decisionId="policy" resultVariable="group" bindingType="deployment" />
+                </bpmn:extensionElements>
+              </bpmn:businessRuleTask>""");
+      assertThatThrownBy(() -> graduator.rewrite(bpmn, spec(TRIAGE)))
+          .isInstanceOfSatisfying(ConflictException.class, e -> assertThat(e.reasons()).singleElement().asString()
+              .contains("bindingType=\"deployment\" in policy").contains("versionTag"));
+    }
+
+    @Test
     void resultsZeebeWouldNotDeploy() {
       String compensationHandler = fixture("claims-triage.bpmn")
           .replace("<bpmn:userTask id=\"triage\"", "<bpmn:userTask isForCompensation=\"true\" id=\"triage\"");
