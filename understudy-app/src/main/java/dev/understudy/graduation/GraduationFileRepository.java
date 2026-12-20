@@ -23,14 +23,16 @@ public class GraduationFileRepository {
   }
 
   /**
-   * Stores a proposal's files. A challenger version is graduated from a fresh proposal at most once
-   * (afterwards it is only re-graduated), so its files are written once and never replaced. Call it
-   * in the transaction that marks the challenger graduated, so a graduated challenger always has
-   * its files and a failed graduation leaves none.
+   * Stores a proposal's files. They replace an earlier proposal of the same challenger version, which
+   * only happens when that one is not deployed (any more). Call it in the transaction that marks the
+   * challenger graduated, so a graduated challenger always has its files and a failed graduation
+   * changes none.
    *
    * @param files file name to content
    */
   public void save(TaskRef task, int challengerVersion, Map<String, String> files) {
+    jdbc.sql("DELETE FROM graduation_file WHERE task_ref = :task AND challenger_version = :version")
+        .param("task", task.toString()).param("version", challengerVersion).update();
     Timestamp now = Timestamp.from(Instant.now());
     files.forEach((name, content) -> jdbc.sql("""
             INSERT INTO graduation_file (task_ref, challenger_version, file_name, content, created_at)

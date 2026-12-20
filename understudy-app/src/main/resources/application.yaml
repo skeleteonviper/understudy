@@ -95,3 +95,11 @@ understudy:
       inputs: [aiRecommendation, aiConfidence, foundSimilar, showsError, hasSample]
       outcome: triageDecision
       people-only: [DECLINE]        # a person always turns an issue down
+    # Underwriters decide home loans (understudy-bank). A person always refuses, and always decides large loans.
+    - process-id: home-loan
+      element-id: underwrite-application
+      inputs: [amount, income, debtRatio, loanToValue, purpose, occupancy, firstLien, creditLine]
+      outcome: underwritingDecision
+      people-only: [DENY]
+      limits:
+        amount: {max: 726200}         # the conforming loan limit of 2023

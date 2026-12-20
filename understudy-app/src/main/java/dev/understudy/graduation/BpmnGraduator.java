@@ -100,7 +100,9 @@ public class BpmnGraduator {
    * @throws IllegalArgumentException when the text is not well-formed XML
    */
   public GraduatedModels rewrite(String originalBpmnXml, GraduationSpec spec) {
-    Element userTask = graduatableUserTask(SecureXml.parse(originalBpmnXml), spec.task());
+    Document bpmn = SecureXml.parse(originalBpmnXml);
+    Element userTask = graduatableUserTask(bpmn, spec.task());
+    refuseDeploymentBindings(bpmn, spec.task());
     GraduatedModels models = new GraduatedModels(
         replaceWithCallActivity(originalBpmnXml, userTask, spec.childProcessId()),
         spec.childProcessId(),
@@ -141,6 +143,32 @@ public class BpmnGraduator {
           .formatted(task.elementId()));
     }
     return element;
+  }
+
+  /** Whether people still decide the task in this model; after graduation a call activity has its id. */
+  public boolean hasUserTask(String bpmnXml, TaskRef task) {
+    return elements(SecureXml.parse(bpmnXml).getElementsByTagNameNS(BPMN_NS, "userTask")).stream()
+        .anyMatch(element -> task.elementId().equals(element.getAttribute("id")));
+  }
+
+  /**
+   * The rewritten parent gets a deployment of its own, without the decisions, forms, scripts and processes the
+   * original came with, so Camunda would reject every reference that only resolves within one deployment.
+   */
+  private static void refuseDeploymentBindings(Document bpmn, TaskRef task) {
+    Set<String> ownProcesses = elements(bpmn.getElementsByTagNameNS(BPMN_NS, "process")).stream()
+        .map(process -> process.getAttribute("id")).collect(Collectors.toSet());
+    List<String> bound = elements(bpmn.getElementsByTagNameNS(ZEEBE_NS, "*")).stream()
+        .filter(reference -> DEPLOYMENT_BINDING.equals(reference.getAttribute("bindingType")))
+        .filter(reference -> !ownProcesses.contains(reference.getAttribute("processId")))
+        .map(reference -> ((Element) reference.getParentNode().getParentNode()).getAttribute("id"))
+        .distinct()
+        .toList();
+    if (!bound.isEmpty()) {
+      throw rejected(task, ("The process uses bindingType=\"deployment\" in %s, but the changed process is deployed "
+          + "without those resources; bind them by \"versionTag\" or as \"latest\", deploy the process and graduate again")
+          .formatted(String.join(", ", bound)));
+    }
   }
 
   private static boolean isInsideProcess(Element element, String processId) {

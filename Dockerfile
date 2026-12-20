@@ -12,6 +12,7 @@ WORKDIR /build
 COPY pom.xml .
 COPY understudy-app/pom.xml understudy-app/
 COPY understudy-demo/pom.xml understudy-demo/
+COPY understudy-bank/pom.xml understudy-bank/
 COPY understudy-app/src/main understudy-app/src/main
 RUN --mount=type=cache,target=/root/.m2 \
     mvn -B -q -pl understudy-app -am package -DskipTests \
