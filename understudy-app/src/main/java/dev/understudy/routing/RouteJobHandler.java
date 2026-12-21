@@ -2,6 +2,7 @@ package dev.understudy.routing;
 
 import dev.understudy.domain.ProcessContract;
 import dev.understudy.domain.TaskRef;
+import dev.understudy.jobs.JobAnswer;
 import io.camunda.client.api.response.ActivatedJob;
 import io.camunda.client.api.worker.JobClient;
 import io.camunda.client.api.worker.JobHandler;
@@ -27,10 +28,8 @@ public class RouteJobHandler implements JobHandler {
     int version = challengerVersion(job);
     RouteDecision decision = routing.route(
         task, version, job.getProcessInstanceKey(), job.getVariablesAsMap().get(ProcessContract.VARIABLE_RESULT));
-    client.newCompleteCommand(job)
-        .variable(ProcessContract.VARIABLE_ROUTE, decision.route().value())
-        .send()
-        .join();
+    JobAnswer.send(client, job,
+        client.newCompleteCommand(job).variable(ProcessContract.VARIABLE_ROUTE, decision.route().value()));
   }
 
   private static TaskRef task(ActivatedJob job) {

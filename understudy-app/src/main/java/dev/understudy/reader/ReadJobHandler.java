@@ -4,6 +4,7 @@ import dev.understudy.config.UnderstudyProperties;
 import dev.understudy.config.UnderstudyProperties.TaskPolicy;
 import dev.understudy.domain.ProcessContract;
 import dev.understudy.domain.TaskRef;
+import dev.understudy.jobs.JobAnswer;
 import dev.understudy.metrics.UnderstudyMetrics;
 import io.camunda.client.api.response.ActivatedJob;
 import io.camunda.client.api.worker.JobClient;
@@ -47,6 +48,6 @@ public class ReadJobHandler implements JobHandler {
       log.warn("Reading the text of {} failed, a person decides: {}", task, e.getMessage());
       metrics.read(task, false);
     }
-    client.newCompleteCommand(job).variables(answers).send().join();
+    JobAnswer.send(client, job, client.newCompleteCommand(job).variables(answers));
   }
 }

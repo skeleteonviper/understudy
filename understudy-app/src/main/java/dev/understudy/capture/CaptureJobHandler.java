@@ -3,6 +3,7 @@ package dev.understudy.capture;
 import dev.understudy.capture.TaskEvent.Lifecycle;
 import dev.understudy.domain.ProcessContract;
 import dev.understudy.domain.TaskRef;
+import dev.understudy.jobs.JobAnswer;
 import dev.understudy.metrics.UnderstudyMetrics;
 import io.camunda.client.api.response.ActivatedJob;
 import io.camunda.client.api.response.UserTaskProperties;
@@ -60,7 +61,7 @@ public class CaptureJobHandler implements JobHandler {
       log.error("Could not record the {} event of user task {} (job {}); the task continues unobserved",
           job.getListenerEventType(), userTaskKey(job), job.getKey(), e);
     }
-    client.newCompleteCommand(job).send().join();
+    JobAnswer.send(client, job, client.newCompleteCommand(job));
   }
 
   private void record(TaskEvent event) {
