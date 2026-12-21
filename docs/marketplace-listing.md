@@ -9,7 +9,7 @@ We chose the type **Blueprint**, because a community project with something to d
 | Field | Value |
 |---|---|
 | Title | Understudy for User Task Decisions |
-| Company / Contributor | skeleteonviper |
+| Company / Contributor | Prajwal Havalagi |
 | I am a | Community Member |
 | Link to your website | https://github.com/skeleteonviper |
 | Listing type | Blueprint |
@@ -26,7 +26,7 @@ We chose the type **Blueprint**, because a community project with something to d
 | Compatible Camunda versions | 8.10 |
 | Availability | Open source |
 
-All other fields stay empty.
+All other fields stay empty. [LICENSE.md](../LICENSE.md) carries the notice that Camunda's guide asks for.
 
 ### Gallery images
 
@@ -80,6 +80,4 @@ Install the service with the container image, the Helm chart, or the jar. It nee
 ## Before submitting
 
 - [ ] Read the [terms of use for the Marketplace](https://legal.camunda.com/licensing-and-other-legal-terms#terms-of-use-camunda-marketplace); submitting accepts them.
-- [ ] The guide asks open-source listings for a `LICENSE.md` that opens with Camunda's support and contact notice. The maintainer decides on that text; the repository has only the plain Apache-2.0 `LICENSE` today.
-- [ ] Choose the name and website that the listing shows.
 - [ ] Update the version in the two resource addresses if a newer release changed those files.
