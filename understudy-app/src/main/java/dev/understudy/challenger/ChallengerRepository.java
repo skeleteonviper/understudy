@@ -33,7 +33,7 @@ public class ChallengerRepository {
 
   private static final String COLUMNS =
       "id, task_ref, version, status, status_reason, model, backtest, reader, created_at, status_changed_at,"
-          + " learn_from, paused_version, paused_reason";
+          + " learn_from, paused_version, paused_reason, policy_fingerprint";
 
   /** Width of the reason columns. */
   private static final int MAX_REASON_LENGTH = 1000;
@@ -82,17 +82,20 @@ public class ChallengerRepository {
    * that would abort the whole transaction on PostgreSQL.
    *
    * @param learnFrom the date its training data starts at, or null for every decision
+   * @param policy the fingerprint of the policy it was trained with
    * @param reason why it was trained, stored as its status reason
    * @return the challenger, or empty when a concurrent training already claimed this version
    */
   public Optional<Challenger> insert(
-      TaskRef task, int version, DecisionTree tree, Backtest backtest, String reader, Instant learnFrom, String reason) {
+      TaskRef task, int version, DecisionTree tree, Backtest backtest, String reader, Instant learnFrom, String policy,
+      String reason) {
     Instant now = now();
     KeyHolder key = new GeneratedKeyHolder();
     int inserted = jdbc.sql("""
             INSERT INTO challenger
-              (task_ref, version, status, status_reason, model, backtest, reader, created_at, status_changed_at, learn_from)
-            VALUES (:task, :version, :status, :reason, :model, :backtest, :reader, :at, :at, :learnFrom)
+              (task_ref, version, status, status_reason, model, backtest, reader, created_at, status_changed_at, learn_from,
+               policy_fingerprint)
+            VALUES (:task, :version, :status, :reason, :model, :backtest, :reader, :at, :at, :learnFrom, :policy)
             ON CONFLICT DO NOTHING""")
         .param("task", task.toString())
         .param("version", version)
@@ -102,6 +105,7 @@ public class ChallengerRepository {
         .param("backtest", json.writeValueAsString(backtest))
         .param("reader", reader)
         .param("learnFrom", learnFrom == null ? null : Timestamp.from(learnFrom), Types.TIMESTAMP)
+        .param("policy", policy)
         .param("at", Timestamp.from(now))
         .update(key, "id");
     if (inserted == 0) {
@@ -112,7 +116,7 @@ public class ChallengerRepository {
     recordStatusChange(id, null, ChallengerStatus.SHADOW, reason, now);
     return Optional.of(new Challenger(
         id, task, version, ChallengerStatus.SHADOW, reason, tree, backtest, reader, now, now,
-        learnFrom, null));
+        learnFrom, null, policy));
   }
 
   /**
@@ -143,7 +147,7 @@ public class ChallengerRepository {
     recordStatusChange(challenger.id(), challenger.status(), status, reason, now);
     return new Challenger(challenger.id(), challenger.task(), challenger.version(), status, reason,
         challenger.tree(), challenger.backtest(), challenger.reader(), challenger.createdAt(), now,
-        challenger.learnFrom(), null);
+        challenger.learnFrom(), null, challenger.policy());
   }
 
   /**
@@ -245,7 +249,8 @@ public class ChallengerRepository {
         row.getTimestamp("status_changed_at").toInstant(),
         row.getTimestamp("learn_from") == null ? null : row.getTimestamp("learn_from").toInstant(),
         row.getString("paused_reason") == null
-            ? null : new Pause(row.getInt("paused_version"), row.getString("paused_reason")));
+            ? null : new Pause(row.getInt("paused_version"), row.getString("paused_reason")),
+        row.getString("policy_fingerprint"));
   }
 
   /** The immutable, cacheable part of a challenger row. */

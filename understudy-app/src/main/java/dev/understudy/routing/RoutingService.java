@@ -106,6 +106,10 @@ public class RoutingService {
     if (challengers.outcomesChanged(challenger)) {
       return new RouteDecision(RouteCause.OUTCOMES_CHANGED, "the outcome variables changed since training", null);
     }
+    if (challengers.policyChanged(challenger)) {
+      return new RouteDecision(RouteCause.POLICY_CHANGED,
+          "the policy's inputs, limits or when-missing changed since training", null);
+    }
     if (!(understudyResult instanceof Map<?, ?> result)) {
       return new RouteDecision(RouteCause.NO_RESULT, "no challenger result", null);
     }

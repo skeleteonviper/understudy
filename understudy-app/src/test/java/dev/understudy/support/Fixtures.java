@@ -90,6 +90,6 @@ public final class Fixtures {
 
   public static Challenger challenger(int version, ChallengerStatus status) {
     Instant now = Instant.now();
-    return new Challenger(version, TASK, version, status, null, tree(), new Backtest(40, 10, 1, 0.8, 1), null, now, now, null, null);
+    return new Challenger(version, TASK, version, status, null, tree(), new Backtest(40, 10, 1, 0.8, 1), null, now, now, null, null, null);
   }
 }

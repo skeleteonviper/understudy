@@ -205,7 +205,7 @@ class ProcessWatcherTest {
   /** A shadow challenger with enough confident shadow predictions people agreed with: ready to graduate. */
   private void provenChallenger(int version) {
     Challenger shadow = rows.insert(
-        TASK, version, Fixtures.tree(), new Backtest(40, 10, 1, 1, 1), null, null, "trained").orElseThrow();
+        TASK, version, Fixtures.tree(), new Backtest(40, 10, 1, 1, 1), null, null, null, "trained").orElseThrow();
     for (long key = 1; key <= Fixtures.GRADUATION.minShadowDecisions(); key++) {
       predictions.save(version * 100L + key, shadow.id(), Optional.of(new Verdict(APPROVE, 0.95, "R1")));
       predictions.score(version * 100L + key, APPROVE);

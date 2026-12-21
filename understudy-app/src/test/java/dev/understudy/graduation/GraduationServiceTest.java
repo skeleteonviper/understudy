@@ -85,7 +85,7 @@ class GraduationServiceTest {
     // graduation files belong to a stored challenger version
     ChallengerRepository stored = new ChallengerRepository(database.jdbc(), database.json());
     for (int version = 1; version <= 3; version++) {
-      stored.insert(TASK, version, Fixtures.tree(), shadow.backtest(), null, null, "trained");
+      stored.insert(TASK, version, Fixtures.tree(), shadow.backtest(), null, null, null, "trained");
     }
     when(challengers.current(TASK)).thenReturn(Optional.of(shadow));
     when(challengers.liveStats(shadow)).thenReturn(new AgreementStats(20, 0, 20, 12, 12));

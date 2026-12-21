@@ -71,8 +71,8 @@ public class ChallengerService {
 
   /**
    * Learns a new challenger version from every decision recorded so far, or since the policy's
-   * learn-from date, and puts it in shadow mode. The backtest trains on the older decisions and scores the newest ones, so the reported
-   * numbers describe how the model does on decisions it has not seen.
+   * learn-from date, and puts it in shadow mode. The backtest trains on the older decisions and scores the
+   * newest ones, so the reported numbers describe how the model does on decisions it has not seen.
    *
    * @throws NotFoundException when the task has no policy
    * @throws ConflictException when the current challenger is graduated, there is too little data, or
@@ -89,7 +89,7 @@ public class ChallengerService {
     Learned learned = learn(task, policy);
     int version = challengers.nextVersion(task);
     previous.ifPresent(old -> challengers.updateStatus(old, ChallengerStatus.RETIRED, "replaced by v" + version));
-    return save(task, version, learned)
+    return save(task, version, policy, learned)
         .orElseThrow(() -> new ConflictException(
             "Challenger v%d of %s was just trained by another request".formatted(version, task)));
   }
@@ -110,7 +110,7 @@ public class ChallengerService {
     if (challengers.nextVersion(task) != 1) {
       return Optional.empty();
     }
-    return save(task, 1, learn(task, policy));
+    return save(task, 1, policy, learn(task, policy));
   }
 
   private TaskPolicy policy(TaskRef task) {
@@ -141,11 +141,11 @@ public class ChallengerService {
   }
 
   /** Empty when a concurrent training already claimed the version. */
-  private Optional<Challenger> save(TaskRef task, int version, Learned learned) {
+  private Optional<Challenger> save(TaskRef task, int version, TaskPolicy policy, Learned learned) {
     DecisionTree tree = learned.tree();
     Backtest backtest = learned.backtest();
     Optional<Challenger> trained = challengers.insert(
-        task, version, tree, backtest, properties.readerOf(task), learnFrom(task),
+        task, version, tree, backtest, properties.readerOf(task), policy.learnFrom(), policy.fingerprint(),
         "trained on %d decisions".formatted(learned.examples()));
     trained.ifPresent(challenger -> {
       metrics.trained(task);
@@ -199,6 +199,9 @@ public class ChallengerService {
     }
     if (outcomesChanged(challenger)) {
       blockers.add("the outcome variables changed since training; train a new challenger");
+    }
+    if (policyChanged(challenger)) {
+      blockers.add("the policy's inputs, limits or when-missing changed since training; train a new challenger");
     }
     long unreviewed = predictions.unreviewed(challenger.id(), graduation.minConfidence());
     if (unreviewed > 0) {
@@ -281,6 +284,18 @@ public class ChallengerService {
   public boolean outcomesChanged(Challenger challenger) {
     return properties.policy(challenger.task())
         .filter(policy -> !challenger.tree().leaves().stream().allMatch(leaf -> hasOutcomesOf(policy, leaf.label())))
+        .isPresent();
+  }
+
+  /**
+   * Whether the policy's inputs, limits or when-missing are others than the ones training built into it: a limit that
+   * was tightened since would otherwise never reach the cases it decides.
+   */
+  public boolean policyChanged(Challenger challenger) {
+    return properties.policy(challenger.task())
+        .filter(policy -> challenger.policy() == null
+            ? challenger.tree().contradicts(policy.features(), policy.limits(), policy.whenMissing())
+            : !challenger.policy().equals(policy.fingerprint()))
         .isPresent();
   }
 

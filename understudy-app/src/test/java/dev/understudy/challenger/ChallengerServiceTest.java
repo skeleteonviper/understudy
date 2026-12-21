@@ -16,6 +16,7 @@ import dev.understudy.domain.NotFoundException;
 import dev.understudy.domain.TaskRef;
 import dev.understudy.learning.DecisionTree.Verdict;
 import dev.understudy.learning.Example;
+import dev.understudy.learning.Range;
 import dev.understudy.support.Fixtures;
 import dev.understudy.support.Replicas;
 import dev.understudy.support.Replicas.Outcome;
@@ -226,6 +227,45 @@ class ChallengerServiceTest {
     assertThatThrownBy(() -> service(Instant.ofEpochSecond(1_700_000_000L + 35)).train(TASK))
         .isInstanceOf(ConflictException.class)
         .hasMessageContaining("has 5 decided tasks since 2023-11-14T22:13:55Z; training needs at least 10");
+  }
+
+  @Test
+  void aLimitChangedAfterTrainingStopsTheChallenger() {
+    decideClaims(40);
+    ChallengerService limited = service(Map.of("claimAmount", new Range(null, 1500.0)), Map.of("claimType", "OTHER"));
+    Challenger trained = limited.train(TASK);
+    assertThat(limited.policyChanged(limited.current(TASK).orElseThrow())).isFalse();
+
+    ChallengerService tightened = service(Map.of("claimAmount", new Range(null, 900.0)), Map.of("claimType", "OTHER"));
+    assertThat(tightened.policyChanged(trained)).isTrue();
+    assertThat(tightened.readiness(trained).blockers())
+        .contains("the policy's inputs, limits or when-missing changed since training; train a new challenger");
+    assertThat(service(Map.of("claimAmount", new Range(null, 1500.0)), Map.of()).policyChanged(trained)).isTrue();
+  }
+
+  @Test
+  void aChallengerFromBeforeFingerprintsStopsOnlyWhenItsTreeContradictsThePolicy() {
+    decideClaims(40);
+    Map<String, Range> limits = Map.of("claimAmount", new Range(null, 1500.0));
+    Map<String, Object> missing = Map.of("claimAmount", 100, "claimType", "OTHER");
+    service(limits, missing).train(TASK);
+    database.jdbc().sql("UPDATE challenger SET policy_fingerprint = NULL").update();
+    Challenger old = new ChallengerRepository(database.jdbc(), database.json()).current(TASK).orElseThrow();
+
+    assertThat(service(limits, missing).policyChanged(old)).as("the same policy after the upgrade").isFalse();
+    assertThat(service(Map.of("claimAmount", new Range(null, 900.0)), missing).policyChanged(old)).as("tighter").isTrue();
+    assertThat(service(limits, Map.of("claimAmount", 200, "claimType", "OTHER")).policyChanged(old)).isTrue();
+    assertThat(service(limits, Map.of("claimType", "OTHER")).policyChanged(old)).isTrue();
+  }
+
+  private ChallengerService service(Map<String, Range> limits, Map<String, Object> whenMissing) {
+    UnderstudyProperties plain = Fixtures.properties();
+    TaskPolicy policy = plain.tasks().getFirst();
+    TaskPolicy changed = new TaskPolicy(policy.processId(), policy.elementId(), policy.inputs(), policy.outcome(),
+        policy.peopleOnly(), limits, policy.readings(), whenMissing, policy.tenantId(), null, null);
+    return new ChallengerService(new ChallengerRepository(database.jdbc(), database.json()), predictions, observations,
+        new UnderstudyProperties(plain.workers(), List.of(changed), plain.learning(), plain.graduation(), plain.reader(),
+            plain.git()), Fixtures.metrics(registry));
   }
 
   private ChallengerService service(Instant learnFrom) {

@@ -1,5 +1,6 @@
 package dev.understudy.config;
 
+import dev.understudy.domain.Literal;
 import dev.understudy.domain.TaskRef;
 import dev.understudy.learning.Range;
 import dev.understudy.reader.Reading;
@@ -10,16 +11,21 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Collections;
+import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -176,6 +182,22 @@ public record UnderstudyProperties(
 
     public TaskRef ref() {
       return new TaskRef(processId, elementId, tenantId);
+    }
+
+    /**
+     * Identifies the settings that training builds into a challenger: its inputs, limits and when-missing values. A
+     * challenger keeps it and stops deciding when it changes; otherwise a limit that was tightened later would be
+     * ignored. The order of the settings does not count.
+     */
+    public String fingerprint() {
+      Map<String, String> missing = new TreeMap<>();
+      whenMissing.forEach((name, value) -> missing.put(name, Literal.of(value).orElseGet(value::toString)));
+      String settings = "inputs=%s limits=%s when-missing=%s".formatted(new TreeSet<>(features()), new TreeMap<>(limits), missing);
+      try {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(settings.getBytes(StandardCharsets.UTF_8)));
+      } catch (NoSuchAlgorithmException e) {
+        throw new IllegalStateException("Every Java platform has SHA-256", e);
+      }
     }
   }
 
