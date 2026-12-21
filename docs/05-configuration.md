@@ -8,9 +8,9 @@ Use any Spring Boot configuration source. The common ones:
 
 | Method | Example |
 |---|---|
-| Command line | `java -jar understudy-app-0.5.0-SNAPSHOT.jar --understudy.graduation.min-confidence=0.95` |
+| Command line | `java -jar understudy-app-0.5.0.jar --understudy.graduation.min-confidence=0.95` |
 | Environment variable | `UNDERSTUDY_GRADUATION_MINCONFIDENCE=0.95` |
-| Extra YAML file | `java -jar understudy-app-0.5.0-SNAPSHOT.jar --spring.config.additional-location=file:./understudy.yaml` |
+| Extra YAML file | `java -jar understudy-app-0.5.0.jar --spring.config.additional-location=file:./understudy.yaml` |
 
 Environment variable names follow Spring Boot's relaxed binding: upper case, `.` becomes `_`, and `-` is removed. For example `understudy.learning.max-depth` becomes `UNDERSTUDY_LEARNING_MAXDEPTH`.
 
@@ -25,8 +25,9 @@ Each entry opts one user task into learning. Understudy reads and stores only th
 | `process-id` | yes | BPMN process id of the process that contains the user task |
 | `element-id` | yes | Element id of the user task |
 | `inputs` | yes, at least one | Variables the person sees when deciding (the features) |
-| `outcome` | yes | Variable the person's decision is written to (the label). Must hold a string, number or boolean |
-| `people-only` | no | Decisions only a person may take, for example `[REJECT]`. Never automated, however certain |
+| `outcome` | this or `outcomes` | Variable the person's decision is written to (the label). Must hold a string, number or boolean |
+| `outcomes` | this or `outcome` | The variables, when the decision is written to several, for example `[decision, riskTier]`. See [several variables](#decisions-of-several-variables) |
+| `people-only` | no | Decisions only a person may take, for example `[REJECT]` or `[false]`. Never automated, however certain. With several outcome variables, a decision is reserved when any of them has such a value. YAML reads an unquoted `NO`, `YES`, `ON` or `OFF` as true or false; such a word is reserved all the same, but quote it (`["NO"]`) to be clear. The log warns about a decision nobody has made yet, which is often a spelling mistake |
 | `limits` | no | Bounds for numeric inputs, for example `claimAmount: {min: 0, max: 5000}`. A case outside them always goes to a person |
 | `readings` | no | Inputs a language model reads from free text. See [free text](#free-text-understudyreader) |
 | `when-missing` | no | What a missing input counts as, for example `priorClaims: 0`. Without it, a case with a missing input always goes to a person |
@@ -55,12 +56,27 @@ understudy:
       outcome: refundApproved
 ```
 
+### Decisions of several variables
+
+```yaml
+      outcomes: [decision, riskTier]
+      people-only: [REJECT]
+```
+
+The variables are learned, checked and automated together, as one decision:
+
+- The challenger agrees with a person only when **every** variable is the same. One different value counts as a disagreement.
+- The first variable is the main one and must be set. The others may be unset, for example no tier after a rejection. Understudy then sets them to `null`.
+- Name only variables with a limited set of values, such as a tier or a reason code. A free amount or a comment makes nearly every decision unique, so nothing would ever be proven. Leave such variables out only if the process works without them: an automated case does not set them.
+- Names must be plain (letters, digits, `_`). Lists and objects are not accepted as values.
+- After changing the variables, train a new challenger. A challenger trained for other variables stops deciding at once.
+
 Tips:
 
 - Only list inputs that are on the person's form or otherwise visible to them, and that are scalar (string, number, boolean). Lists and objects are ignored.
 - Leave out personal data. Understudy does not need names or ids to learn a decision.
 - Tasks without a policy are still counted (volume, handling time) so the dashboard can show which tasks are worth configuring. No variables are read for them.
-- Changing a task's `inputs` affects new observations only. Train a new challenger afterwards.
+- Changing a task's `inputs`, `limits` or `when-missing` stops its trained challenger at once: people decide until you train a new one. Otherwise a limit you tightened would be ignored, because it is part of the learned rules.
 
 ## Learning (`understudy.learning`)
 
@@ -69,8 +85,20 @@ Tips:
 | `max-depth` | `5` | at least 1 | Deepest decision path. Keeps rules readable. |
 | `min-samples-leaf` | `5` | at least 1 | Smallest group of past decisions a rule may be based on. |
 | `min-training-decisions` | `60` | at least 10 | Decisions needed before a challenger can be trained. |
+| `max-training-decisions` | `50000` | at least 1000 | A challenger learns from this many of the newest decisions, so a large task still fits in memory. |
 | `holdout-fraction` | `0.2` | 0.05 to 0.5 | Newest share of decisions held back to backtest a challenger. |
 | `auto-train-interval` | `PT30S` | ISO-8601 duration | How often tasks without a challenger are checked for automatic first training. |
+
+Limits that need no setting: each replica trains one challenger at a time (another request gets `429`); a task with more than 200 different decisions cannot be learned; a text input whose different values are longer than 100,000 characters together, such as a customer number written as text, is ignored because it is no category.
+
+## Retention
+
+`understudy.retention` (`UNDERSTUDY_RETENTION`), for example `P365D`, is off by default. Set it to forget the inputs and the person of tasks closed longer ago than that, at least one day. It runs once an hour.
+
+- The rows stay with their decision and times, so volumes and handling times do not change.
+- Decisions that a challenger which is not retired was checked against keep everything, however old: its evidence must stay complete. They are blanked once it is replaced.
+- Blanked decisions can no longer be learned from, and evidence packs of replaced challengers show `null` for them. Download a pack first if you must keep it.
+- Names of people who reviewed, graduated, deployed or demoted stay: they are the audit trail.
 
 ## Free text (`understudy.reader`)
 
@@ -135,7 +163,8 @@ The three model files must still be deployed together in one deployment.
 | `proven-agreement` | `0.95` | 0.5 to below 1.0 | Agreement that must be proven with 95% certainty, not just measured, to graduate. 0.95 needs at least 59 checked decisions, 0.99 at least 299. |
 | `min-rule-decisions` | `20` | at least 1 | Checked confident decisions each single rule needs before it may decide on its own. |
 | `process-check-interval` | `PT30S` | | How often Understudy checks whether another version of a graduated process was deployed ([changing the process](07-graduation-and-safety.md#changing-the-process-after-graduation)). |
-| `four-eyes` | `false` | | Whether the person who graduated a challenger is barred from deploying it. |
+| `process-check-timeout` | `PT1H` | | How long that check may keep failing before graduated tasks are paused. |
+| `four-eyes` | `false` | | Whether [steps that start automation](07-graduation-and-safety.md#two-people) need two people. |
 
 How these are used is explained in [graduation and safety](07-graduation-and-safety.md). Setting `human-sample-rate` to `0` turns off auditing, and with it drift detection; it is allowed but not recommended.
 
@@ -147,6 +176,10 @@ How these are used is explained in [graduation and safety](07-graduation-and-saf
 | `route-job-type` | `understudy-route` | Job type written into the route step of generated BPMN. Changing it does not update processes already graduated. |
 | `read-job-type` | `understudy-read` | Job type of the read step in generated processes of tasks with `readings` |
 | `tenant-ids` | `<default>` | Tenants to observe. Assign Understudy's client to each of them in Camunda |
+| `stream-jobs` | `true` | Camunda pushes jobs over gRPC as soon as they exist. Polling goes on beside it, so a cluster without gRPC works too, only slower |
+| `job-timeout` | `PT30S` | How long Camunda waits before it hands out a job again whose answer got lost, for example on a broken connection. The person's task stands still that long |
+
+`camunda.client.execution-threads` (`UNDERSTUDY_WORKER_THREADS`, default `8`) is how many jobs one replica handles at once. A user task waits for its job, so too few threads slow people down in a busy hour. Keep it above `understudy.reader.parallel` and near the size of the database pool.
 
 ## Service settings
 
@@ -154,12 +187,22 @@ How these are used is explained in [graduation and safety](07-graduation-and-saf
 |---|---|---|---|
 | `server.port` | `UNDERSTUDY_PORT` | `8090` | HTTP port of the API and dashboard |
 | `spring.security.user.name` | `UNDERSTUDY_USER` | `understudy` | The operator in sign-in mode `basic` ([roles](#sign-in-and-roles-understudysecurity)) |
-| `spring.security.user.password` | `UNDERSTUDY_PASSWORD` | `understudy` | Its password. **Change it** for anything beyond a local trial. |
+| `spring.security.user.password` | `UNDERSTUDY_PASSWORD` | `understudy` | Its password. **Change it** for anything beyond a local trial: with the default one [only this machine](#the-default-password) can reach Understudy. |
+| `server.address` | `SERVER_ADDRESS` | all addresses | Address the server listens on |
 | `spring.datasource.url` | `UNDERSTUDY_DB_URL` | `jdbc:postgresql://localhost:5432/understudy` | JDBC URL |
 | `spring.datasource.username` | `UNDERSTUDY_DB_USER` | `understudy` | Database user |
 | `spring.datasource.password` | `UNDERSTUDY_DB_PASSWORD` | `understudy` | Its password. **Change it** for anything beyond a local trial. |
 
 Actuator exposes `health`, `info`, `metrics` and `prometheus` over HTTP. `/actuator/health` is public; the others need the `VIEWER` role ([monitoring](#monitoring-endpoints)). The metrics are listed in [operations](09-operations.md).
+
+### The default password
+
+Everybody can read the default password in this documentation. As long as it is in use:
+
+- without `server.address`, Understudy listens on `127.0.0.1` only and logs a warning;
+- with a `server.address` that other machines can reach, or a separate management port that they can, it does not start.
+
+`understudy.security.allow-default-password=true` (`UNDERSTUDY_ALLOW_DEFAULT_PASSWORD`) lifts this where something else keeps others out. The Docker Compose file sets it, because it opens Understudy's port to your machine only. To run the image yourself, set `UNDERSTUDY_PASSWORD`; otherwise the published port reaches nothing.
 
 ## Sign-in and roles (`understudy.security`)
 
@@ -197,6 +240,8 @@ Quote the password in YAML: a value starting with `{` would otherwise be read as
 htpasswd -nbBC 12 "" 'choose-a-long-password'
 ```
 
+After 10 wrong passwords in a row for a user from one address, that login is refused with `429` for a minute, also with the right password. Each replica counts for itself, in memory. Behind a proxy, set `server.forward-headers-strategy: framework` so that Understudy sees each client's own address, and have the proxy overwrite the `X-Forwarded-*` headers clients send. This only slows guessing down; use mode `oidc` where that matters.
+
 As for tasks, a list from a higher-priority source replaces the whole list, so keep all users in one place. With environment variables, number them: `UNDERSTUDY_SECURITY_USERS_0_NAME`, `UNDERSTUDY_SECURITY_USERS_0_PASSWORD`, `UNDERSTUDY_SECURITY_USERS_0_ROLES`, then `_1_`, and so on.
 
 ### Mode `oidc`: enterprise sign-in
@@ -214,6 +259,7 @@ Set `understudy.security.mode: oidc`. Understudy then uses two standard Spring B
 | `viewer-values` | `understudy-viewer` | Claim values that grant `VIEWER` (comma-separated or a YAML list) |
 | `operator-values` | `understudy-operator` | Claim values that grant `OPERATOR` |
 | `user-name-claim` | `preferred_username` | Claim shown as the user's name in the dashboard and `/api/me`. Tokens without it show `sub`. |
+| `session-max-age` | `PT8H` | How long after signing in to the dashboard a person must sign in again, however active they are. A role taken away at the provider stops working then at the latest. |
 
 An account whose claim has none of these values can sign in but gets no role: the dashboard tells it so, and every other request is refused with `403`.
 
@@ -310,9 +356,9 @@ CI requests a token with `scope=api://<client-id>/.default`. Okta and other prov
 #### Operating notes
 
 - The provider must be reachable when Understudy starts: Spring Boot reads its configuration from `issuer-uri`.
-- Always set `audiences`. Without it, any valid token from the same issuer is accepted, also one issued for another application.
-- Sessions are kept in memory by each replica and end after `server.servlet.session.timeout` (default 30 minutes) of inactivity or when the browser closes; the dashboard then signs in again through the provider. With several replicas behind a load balancer, enable sticky sessions. API clients with bearer tokens are not affected.
-- There is no sign-out button: signing out at the provider and closing the browser ends access.
+- Always set `audiences`. Without it, any valid token from the same issuer is accepted, also one issued for another application. Understudy then logs a warning at startup.
+- Sessions are kept in memory by each replica and end after `server.servlet.session.timeout` (default 30 minutes) of inactivity, after `session-max-age`, or when the browser closes; the dashboard then signs in again through the provider. With several replicas behind a load balancer, enable sticky sessions. API clients with bearer tokens are not affected.
+- **Sign out** on the dashboard ends the session in Understudy and, if the provider supports it (`end_session_endpoint`), at the provider.
 
 ### Monitoring endpoints
 
@@ -373,7 +419,7 @@ Understudy observes tasks through one global user task listener on the cluster. 
 |---|---|---|
 | `type` | `understudy-capture` | Must equal `understudy.workers.capture-job-type` |
 | event types | `creating`, `completing`, `canceling` | What the person sees, what they decide, and tasks that end without a decision |
-| after non-global | `true` | Runs after listeners defined in the model, so Understudy records final values |
+| after non-global | `true` | Runs after listeners defined in the model, so Understudy records final values. Give other global listeners that may refuse a completion a turn before it too: a completion refused after Understudy saw it is recorded as a decision |
 | retries | `3` (recommended) | A short outage is retried, then raises an incident |
 | priority | any; `10` in `docker/` | Order among global listeners |
 
@@ -437,7 +483,7 @@ Windows (PowerShell):
 ```powershell
 $env:UNDERSTUDY_DB_URL = "jdbc:postgresql://db.example.com:5432/understudy"
 $env:UNDERSTUDY_DB_PASSWORD = "..."
-java -jar understudy-app/target/understudy-app-0.5.0-SNAPSHOT.jar
+java -jar understudy-app/target/understudy-app-0.5.0.jar
 ```
 
 macOS / Linux:
@@ -445,10 +491,24 @@ macOS / Linux:
 ```bash
 UNDERSTUDY_DB_URL=jdbc:postgresql://db.example.com:5432/understudy \
 UNDERSTUDY_DB_PASSWORD=... \
-  java -jar understudy-app/target/understudy-app-0.5.0-SNAPSHOT.jar
+  java -jar understudy-app/target/understudy-app-0.5.0.jar
 ```
 
 All replicas share the one database, which holds all of Understudy's state, graduation proposals included. Understudy writes no files of its own. See [scaling](04-architecture.md#scaling-and-production).
+
+### Making the audit trail append-only
+
+Understudy only ever adds to its audit tables. By default its database user owns them, so somebody with that user's password could still change them. To rule that out, let another user own the schema and run the migrations, and give the running service only what it needs:
+
+```sql
+-- as the owner, after the first start
+GRANT USAGE ON SCHEMA public TO understudy;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO understudy;
+GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO understudy;
+REVOKE UPDATE, DELETE ON routing, challenger_status_change, graduation_file FROM understudy;
+```
+
+Set `SPRING_FLYWAY_USER` and `SPRING_FLYWAY_PASSWORD` to the owner, and `UNDERSTUDY_DB_USER` to the other user. Repeat the grants after an upgrade that adds tables. `prediction` and `observation` cannot be append-only, because decisions and reviews are written into existing rows.
 
 **Quick trial without PostgreSQL.** `SPRING_PROFILES_ACTIVE=h2` stores the data in an H2 file under `./data` instead. It is for one instance on your own machine only: H2 can lose the most recent changes when the process is killed.
 
@@ -456,7 +516,7 @@ All replicas share the one database, which holds all of Understudy's state, grad
 
 ## Docker Compose variables
 
-Variables read by `docker/docker-compose.yaml`:
+Variables read by `docker/docker-compose.yaml`. All ports are open to this machine only, because the Camunda API in it needs no sign-in:
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -464,7 +524,7 @@ Variables read by `docker/docker-compose.yaml`:
 | `CAMUNDA_REST_PORT` | `8080` | Host port for web apps and REST API |
 | `CAMUNDA_GRPC_PORT` | `26500` | Host port for gRPC |
 | `CAMUNDA_MANAGEMENT_PORT` | `9600` | Host port for health and metrics |
-| `UNDERSTUDY_DB_PORT` | `5432` | Host port for PostgreSQL, reachable from this machine only |
+| `UNDERSTUDY_DB_PORT` | `5432` | Host port for PostgreSQL |
 | `UNDERSTUDY_DB_PASSWORD` | `understudy` | PostgreSQL password, also passed to the Understudy container |
 | `UNDERSTUDY_HOST_PORT` | `8090` | Host port for Understudy (profile `app`) |
 | `UNDERSTUDY_USER`, `UNDERSTUDY_PASSWORD` | `understudy` | Passed to the Understudy container |

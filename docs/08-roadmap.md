@@ -2,6 +2,8 @@
 
 Understudy covers the full loop from observing people to a deployed, audited decision, for structured inputs and for free text read by a language model, on one or several tenants. These are the next steps we consider realistic, in rough order. None of them exists yet. Ideas and pull requests are welcome; see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
+Recently done: an independent review of the code for security problems, by an AI agent, and the fixes for what it found: see [security review](16-security-review.md). Decisions of several variables. A [75-minute run with outages](11-performance.md#a-long-run-with-outages).
+
 ## Near term
 
 ### SaaS validation

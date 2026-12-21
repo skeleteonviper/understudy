@@ -24,20 +24,24 @@ public class WorkerConfiguration {
         .jobType(properties.workers().captureJobType())
         .handler(handler)
         .name("understudy-capture")
+        .timeout(properties.workers().jobTimeout())
+        .streamEnabled(properties.workers().streamJobs())
         .tenantIds(properties.workers().tenantIds())
         .fetchVariables(properties.capturedVariables())
         .open();
   }
 
-  /** Routes cases of graduated tasks; fetches only the DMN result. */
+  /** Routes cases of graduated tasks; fetches only the DMN result and the inputs it was made from. */
   @Bean(destroyMethod = "close")
   JobWorker routeWorker(CamundaClient client, RouteJobHandler handler, UnderstudyProperties properties) {
     return client.newWorker()
         .jobType(properties.workers().routeJobType())
         .handler(handler)
         .name("understudy-route")
+        .timeout(properties.workers().jobTimeout())
+        .streamEnabled(properties.workers().streamJobs())
         .tenantIds(properties.workers().tenantIds())
-        .fetchVariables(ProcessContract.VARIABLE_RESULT)
+        .fetchVariables(properties.routedVariables())
         .open();
   }
 
@@ -49,6 +53,8 @@ public class WorkerConfiguration {
         .handler(handler)
         .timeout(properties.reader().timeout().multipliedBy(2))
         .name("understudy-read")
+        .maxJobsActive(properties.reader().parallel()) // a slow model must not take every thread from capture
+        .streamEnabled(properties.workers().streamJobs())
         .tenantIds(properties.workers().tenantIds())
         .fetchVariables(properties.textVariables())
         .open();

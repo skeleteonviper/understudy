@@ -10,6 +10,7 @@ import dev.understudy.challenger.Challenger;
 import dev.understudy.challenger.ChallengerService;
 import dev.understudy.challenger.ChallengerStatus;
 import dev.understudy.challenger.RuleEvidence;
+import dev.understudy.domain.TaskRef;
 import dev.understudy.support.Fixtures;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -24,6 +25,8 @@ import org.junit.jupiter.api.Test;
 class RoutingServiceTest {
 
   private static final long INSTANCE = 7L;
+  private static final long JOB = 70L;
+  private static final Map<String, Object> SMALL_CLAIM = Map.of("claimAmount", 240);
   private static final Map<String, Object> CONFIDENT = Map.of("decision", "APPROVE", "confidence", 0.95, "rule", "R1");
 
   private final ChallengerService challengers = mock(ChallengerService.class);
@@ -38,10 +41,10 @@ class RoutingServiceTest {
     current(1, ChallengerStatus.GRADUATED);
     when(random.nextDouble()).thenReturn(0.5);
 
-    RouteDecision decision = routing.route(TASK, 1, INSTANCE, CONFIDENT);
+    RouteDecision decision = routing.route(TASK, 1, INSTANCE, JOB, CONFIDENT, SMALL_CLAIM);
 
     assertThat(decision).isEqualTo(new RouteDecision(RouteCause.CONFIDENT, "confident, rule R1", 0.95));
-    verify(routings).insert(TASK, 1, INSTANCE, decision);
+    verify(routings).insert(TASK, 1, INSTANCE, JOB, decision);
     assertThat(routes("auto", "confident")).isEqualTo(1);
   }
 
@@ -50,7 +53,7 @@ class RoutingServiceTest {
     current(1, ChallengerStatus.GRADUATED);
     when(random.nextDouble()).thenReturn(0.01);
 
-    assertThat(routing.route(TASK, 1, INSTANCE, CONFIDENT))
+    assertThat(routing.route(TASK, 1, INSTANCE, JOB, CONFIDENT, SMALL_CLAIM))
         .isEqualTo(new RouteDecision(RouteCause.AUDIT_SAMPLE, "audit sample", 0.95));
   }
 
@@ -87,7 +90,7 @@ class RoutingServiceTest {
     assertHuman(1, CONFIDENT, RouteCause.RULE_NOT_ALLOWED, "rule R1 may not decide on its own");
 
     when(challengers.ruleEvidence(challenger)).thenReturn(List.of(new RuleEvidence("R2", 90, 90, true)));
-    assertThat(routing.route(TASK, 1, INSTANCE, CONFIDENT).cause()).isEqualTo(RouteCause.RULE_NOT_ALLOWED);
+    assertThat(routing.route(TASK, 1, INSTANCE, JOB, CONFIDENT, SMALL_CLAIM).cause()).isEqualTo(RouteCause.RULE_NOT_ALLOWED);
   }
 
   @Test
@@ -95,7 +98,7 @@ class RoutingServiceTest {
     Challenger graduated = Fixtures.challenger(1, ChallengerStatus.GRADUATED);
     when(challengers.current(TASK)).thenReturn(Optional.of(new Challenger(
         1, TASK, 1, graduated.status(), null, graduated.tree(), graduated.backtest(), null, graduated.createdAt(),
-        graduated.statusChangedAt(), null, new Challenger.Pause(4, "process version 4 differs"))));
+        graduated.statusChangedAt(), null, new Challenger.Pause(4, "process version 4 differs"), null)));
     assertHuman(1, CONFIDENT, RouteCause.PROCESS_CHANGED, "process version 4 differs");
 
     Challenger outdated = current(1, ChallengerStatus.GRADUATED);
@@ -114,11 +117,11 @@ class RoutingServiceTest {
     String causeTag = cause.name().toLowerCase(Locale.ROOT);
     double routedBefore = routes("human", causeTag);
 
-    RouteDecision decision = routing.route(TASK, version, INSTANCE, result);
+    RouteDecision decision = routing.route(TASK, version, INSTANCE, JOB, result, SMALL_CLAIM);
     assertThat(decision.route()).isEqualTo(Route.HUMAN);
     assertThat(decision.cause()).isEqualTo(cause);
     assertThat(decision.reason()).isEqualTo(reason);
-    verify(routings).insert(TASK, version, INSTANCE, decision);
+    verify(routings).insert(TASK, version, INSTANCE, JOB, decision);
     assertThat(routes("human", causeTag)).isEqualTo(routedBefore + 1);
   }
 
@@ -127,5 +130,42 @@ class RoutingServiceTest {
         .tags("process", "claim-triage", "element", "triage-claim", "route", route, "cause", cause)
         .counter();
     return counter == null ? 0 : counter.count();
+  }
+
+  @Test
+  void sendsACaseToPeopleWhenTheResultIsNotWhatTheNamedRuleLearned() {
+    current(1, ChallengerStatus.GRADUATED);
+    when(random.nextDouble()).thenReturn(0.5);
+
+    assertHuman(1, Map.of("decision", "REVIEW", "confidence", 0.95, "rule", "R1"),
+        RouteCause.RESULT_CHANGED, "the decision table's result is not what the challenger decides");
+    assertThat(routing.route(TASK, 1, INSTANCE, JOB, CONFIDENT, Map.of("claimAmount", 5000)).cause())
+        .as("an edited table gives a large claim the answer of the rule for small ones").isEqualTo(RouteCause.RESULT_CHANGED);
+    assertThat(routing.route(TASK, 1, INSTANCE, JOB, CONFIDENT, Map.of()).cause()).isEqualTo(RouteCause.RESULT_CHANGED);
+  }
+
+  @Test
+  void sendsEveryCaseToPeopleWhenTheTaskIsNoLongerConfigured() {
+    TaskRef removed = new TaskRef("claim-triage", "mistyped-in-the-settings");
+    when(challengers.current(removed)).thenReturn(Optional.of(Fixtures.challenger(1, ChallengerStatus.GRADUATED)));
+
+    assertThat(routing.route(removed, 1, INSTANCE, JOB, CONFIDENT, SMALL_CLAIM).cause()).isEqualTo(RouteCause.NO_POLICY);
+  }
+
+  @Test
+  void sendsEveryCaseToPeopleWhenThePolicyIsAnotherOneThanItWasTrainedWith() {
+    Challenger challenger = current(1, ChallengerStatus.GRADUATED);
+    when(challengers.policyChanged(challenger)).thenReturn(true);
+
+    assertHuman(1, CONFIDENT, RouteCause.POLICY_CHANGED,
+        "the policy's inputs, outcome, limits or when-missing changed since training");
+  }
+
+  @Test
+  void sendsEveryCaseToPeopleWhenTheDecisionIsMadeOfOtherVariablesThanItLearned() {
+    Challenger challenger = current(1, ChallengerStatus.GRADUATED);
+    when(challengers.outcomesChanged(challenger)).thenReturn(true);
+
+    assertHuman(1, CONFIDENT, RouteCause.OUTCOMES_CHANGED, "the outcome variables changed since training");
   }
 }

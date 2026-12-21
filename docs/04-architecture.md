@@ -200,6 +200,9 @@ People are the default. A case is routed `auto` only if all of these hold, check
 | The task has a current challenger | `no challenger` | `no_challenger` |
 | Its version equals the `understudy-challenger` header of the process | `process built from vN, current challenger is vM` | `stale_process` |
 | Its status is `GRADUATED` | `challenger vN is DEMOTED` (or `SHADOW`) | `not_graduated` |
+| The task is still under `understudy.tasks` | `the task has no policy any more` | `no_policy` |
+| The policy's inputs, outcome, limits and when-missing values are the ones it was trained with | `inputs, outcome, limits or when-missing changed since training` | `policy_changed` |
+| Outcome variables unchanged since training | `the outcome variables changed since training` | `outcomes_changed` |
 | No unconfirmed change of the process | `process version 7 differs from the approved one: changed review-late` | `process_changed` |
 | It was trained with the policy's present `learn-from` date | `learn-from changed since training` | `learning_restarted` |
 | `understudyResult` is present | `no challenger result` | `no_result` |
@@ -207,6 +210,7 @@ People are the default. A case is routed `auto` only if all of these hold, check
 | Confidence is at least `min-confidence` | `confidence below 0.9` | `low_confidence` |
 | The language model and questions are the ones the evidence was gathered with | `the language model or its questions changed` | `reader_changed` |
 | The rule has enough evidence of its own and its decision is not reserved for people | `rule R3 may not decide on its own` | `rule_not_allowed` |
+| Understudy decides the case again itself and gets the same decision from the same rule | `the decision table's result is not what the challenger decides` | `result_changed` |
 | The case is not drawn for the audit sample (`human-sample-rate`) | `audit sample` | `audit_sample` |
 
 An `auto` case records `confident, rule R3` (for example; metric cause `confident`). The `cause` is the `understudy.routes` tag described in [operations](09-operations.md#metrics). Because the check reads the challenger's current status on every case, a demotion or retraining takes effect on the next case without redeploying.
@@ -229,9 +233,18 @@ sequenceDiagram
 
 Automatic drift demotion uses the same `demote` call (see [scoring](#scoring)).
 
+### Whose jobs count
+
+The capture, route and read workers know a generated process by its header `understudy-task`. The header counts only in the process generated for exactly that task (`understudy_process_<slug>`, same tenant). In any other process, such as a copy with its own id:
+
+- a user task is recorded as a task of its own, so nobody can feed evidence to another task;
+- a route or read job fails with a message that names the right process, which becomes an incident. It never automates a case.
+
+Each time `understudy.foreign.jobs` counts it. Camunda does not say who deployed a process, so a person who may deploy the generated process id itself can still change it; the [process check](07-graduation-and-safety.md#changing-the-process-after-graduation) notices that. Restrict that permission in Camunda.
+
 ## Generated BPMN and DMN
 
-Names are derived from the task's slug: `processId__elementId` with every character other than `[A-Za-z0-9_]` replaced by `_`. For `claim-triage:triage-claim` the slug is `claim_triage__triage_claim`.
+Names are derived from the task's slug: `processId__elementId` with every character other than `[A-Za-z0-9_]` replaced by `_`. Two configured tasks of one tenant whose slugs are the same, such as `a-b:x` and `a_b:x`, are refused at startup. For `claim-triage:triage-claim` the slug is `claim_triage__triage_claim`.
 
 | Artifact | Id |
 |---|---|
@@ -294,7 +307,7 @@ The business rule task binds the decision deployed in the same deployment. That 
 
 ## Data model
 
-Flyway migrations `db/migration/V1__initial_schema.sql` and `V2__graduation_files_and_status_history.sql`. Portable SQL, unchanged on H2 and PostgreSQL. JSON is stored as text. The database holds all of Understudy's state; no replica keeps state of its own.
+Flyway migrations in `db/migration`, from `V1__initial_schema.sql` on. Portable SQL, unchanged on H2 and PostgreSQL. JSON is stored as text. The database holds all of Understudy's state; no replica keeps state of its own.
 
 ### `observation`
 
@@ -306,9 +319,9 @@ One row per user task seen.
 | `task_ref` | VARCHAR(512) | `processId:elementId` |
 | `process_instance_key` | BIGINT | Process instance |
 | `status` | VARCHAR(16) | `OPEN`, `DECIDED`, `CANCELED` |
-| `inputs` | text | JSON object of allow-listed inputs; null for tasks without a policy |
+| `inputs` | text | JSON object of allow-listed inputs; null for tasks without a policy, or after the [retention period](05-configuration.md#retention) |
 | `outcome` | VARCHAR(4096) | The person's decision as a literal |
-| `decided_by` | VARCHAR(255) | Assignee at completion |
+| `decided_by` | VARCHAR(255) | Assignee at completion; null like `inputs` |
 | `created_at`, `closed_at` | timestamp with time zone | Lifecycle times (used for handling time) |
 
 ### `challenger`
@@ -324,12 +337,15 @@ One row per user task seen.
 | `backtest` | VARCHAR(4096) | Backtest metrics as JSON |
 | `created_at`, `status_changed_at` | timestamp with time zone | |
 | `learn_from` | timestamp with time zone | The policy's `learn-from` date it was trained with; null for every decision |
+| `policy_fingerprint` | VARCHAR(64) | Fingerprint of the inputs, limits and when-missing values it was trained with; null for challengers trained before V6 |
+| `approved_child` | text | The generated child process an operator confirmed, like `approved_process`; null while only the generated one is approved |
+| `process_checked_at` | timestamp with time zone | When its processes were last compared with the approved ones |
 | `approved_process` | text | The process model its graduation was approved for: a hash per BPMN element, as JSON |
 | `paused_version`, `paused_reason` | INT, VARCHAR(1000) | Set while it is paused because another process model was deployed |
 
 ### `challenger_status_change`
 
-Append-only history of every challenger status, written in the transaction of each status change. A pause and its end are rows from `GRADUATED` to `GRADUATED`. Challengers trained before V2 have no rows before their next change.
+Append-only history of every challenger status, written in the transaction of each status change. A pause and its end are rows from `GRADUATED` to `GRADUATED`, and so are a deployment and a pull request. Challengers trained before V2 have no rows before their next change.
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -338,6 +354,7 @@ Append-only history of every challenger status, written in the transaction of ea
 | `from_status` | VARCHAR(16) | Previous status; null for the training that created the challenger |
 | `status` | VARCHAR(16) | New status |
 | `reason` | VARCHAR(1024) | Why, as stored in `challenger.status_reason` |
+| `changed_by`, `changed_by_id` | VARCHAR | Who, by name and by the account's stable id (`sub` in mode `oidc`); null for what Understudy did itself |
 | `changed_at` | timestamp with time zone | |
 
 ### `graduation_file`
@@ -346,7 +363,7 @@ The files of graduation proposals, so every replica serves and deploys the same 
 
 | Column | Type | Meaning |
 |---|---|---|
-| `task_ref`, `challenger_version`, `file_name` | PK; FK `(task_ref, challenger_version)` to `challenger (task_ref, version)` | One row per file of a challenger version's proposal |
+| `task_ref`, `challenger_version`, `revision`, `file_name` | PK; FK `(task_ref, challenger_version)` to `challenger (task_ref, version)` | One row per file of a proposal. A new proposal of the same version is its next revision; earlier ones stay |
 | `content` | text | The rewritten process, child process, DMN or `GRADUATION.md` |
 | `created_at` | timestamp with time zone | |
 
@@ -359,7 +376,7 @@ The files of graduation proposals, so every replica serves and deploys the same 
 | `confidence` | DOUBLE | 0 for abstentions |
 | `rule_id` | VARCHAR(64) | Leaf that decided |
 | `agreed` | BOOLEAN | Set when the person decided; null for abstentions |
-| `review`, `review_note`, `reviewed_by`, `reviewed_at` | | A second person's verdict on a disagreement: `PERSON` or `CHALLENGER` was right |
+| `review`, `review_note`, `reviewed_by`, `reviewed_by_id`, `reviewed_at` | | A second person's verdict on a disagreement: `PERSON` or `CHALLENGER` was right |
 | `created_at`, `scored_at` | timestamp with time zone | |
 
 ### `pending_text`
@@ -389,6 +406,7 @@ The audit trail of graduated tasks: one row per route job.
 - If completing the job itself fails (cluster unreachable), the client reports the job as failed; the listener's `retries: 3` then lets Zeebe retry, and an incident appears in Operate after the last retry.
 - A capture job that is not a task listener job fails on purpose, so the misconfiguration shows up as an incident.
 - **Routing fails closed:** a route job without valid Understudy headers fails with a message that names the problem, which becomes an incident. Any doubt about the challenger routes the case to a person.
+- **Evidence packs** are written to a temporary file in one read-only transaction and sent after it, two at a time per replica, so a slow download never holds a database connection that capture and routing need.
 - Learned trees are immutable and cached per challenger id, so the route worker does not re-parse a model per case.
 
 ## Idempotency
@@ -401,18 +419,18 @@ Listener jobs can be delivered more than once (for example after a timeout), pos
 | Observation decide / cancel | Updates only rows still `OPEN`. A repeated completion changes nothing. |
 | Prediction save | Primary key `(user_task_key, challenger_id)`, `ON CONFLICT DO NOTHING`. |
 | Prediction score | Updates only rows with `scored_at IS NULL`, one prediction at a time; drift is checked and metrics are counted only for what this call scored. |
-| Challenger insert | Unique `(task_ref, version)`, `ON CONFLICT DO NOTHING`: of two concurrent trainings the second creates nothing. A training on request then answers HTTP 409; the scheduler, which only ever inserts version 1, skips the task. |
+| Challenger insert | Unique `(task_ref, version)`, `ON CONFLICT DO NOTHING`: of two concurrent trainings the second creates nothing. A training on request then answers HTTP 409 (or 429 when the same replica is training already); the scheduler, which only ever inserts version 1, skips the task. |
 | Challenger status change | Optimistic: `UPDATE ... WHERE status = <expected>`; a concurrent change waits for the first one's row lock, then matches no row. A lost race returns HTTP 409 (or is logged, for drift demotion). Each change is appended to `challenger_status_change` in the same transaction. |
-| Graduation files | Inserted in the transaction of the status change, after it: a graduation that loses the race stores nothing. Primary key per task, version and file: a version's proposal is written once. |
+| Graduation files | Inserted in the transaction of the status change, after it: a graduation that loses the race stores nothing. Primary key per task, version, revision and file: a proposal is never replaced. |
 
 Routing rows are not deduplicated: if a route job is retried after Understudy recorded it, a second audit row is written for the same process instance.
 
 ## Security and data minimisation
 
 - **Allow-list.** The capture worker asks Zeebe only for the variables named in policies (`inputs` and `outcome`). With no policy configured it requests a single name no process defines, because an empty fetch list would mean "all variables". The route worker fetches only `understudyResult`.
-- **What is stored for tasks without a policy:** task reference, keys, status, timestamps and the assignee, used for volume and handling-time scorecards. No variables.
-- **Personal data:** `decided_by` stores the assignee's user id. Inputs are stored as configured; do not allow-list personal data you do not need.
-- **API:** two roles, enforced on the server by HTTP method: reading (`GET` under `/api/**` and `/actuator/**`) needs `VIEWER`, every other request there needs `OPERATOR`, which includes `VIEWER`; a refused request gets a `403` problem detail. `SecurityConfiguration` holds these rules, the headers and the error handling for every sign-in mode; the mode itself is a small `SignIn` contribution. Mode `basic` (default): stateless HTTP Basic, no session, no cookie, users from configuration with `DelegatingPasswordEncoder` passwords. Mode `oidc`: the dashboard signs in through an OpenID Connect provider (`oauth2Login`, session cookie, cookie-to-header CSRF tokens), API clients send bearer JWTs (`oauth2ResourceServer`, stateless, no CSRF token needed); roles are mapped from a configurable claim (`OidcRoleMapping`). In every mode, state-changing requests a browser marks as cross-site (`Sec-Fetch-Site`) are refused, the Content Security Policy allows only same-origin resources, and only `/actuator/health` is public. `GET /api/me` tells the dashboard the account's roles so it can disable what the role may not do; the server stays the authority. See [API](06-api.md#authentication) and [configuration](05-configuration.md#sign-in-and-roles-understudysecurity).
+- **What is stored for tasks without a policy:** task reference, keys, status and timestamps, used for volume and handling-time scorecards. No variables, and not who decided.
+- **Personal data:** `decided_by` stores the assignee's user id. Inputs are stored as configured; do not allow-list personal data you do not need. An optional [retention period](05-configuration.md#retention) blanks both for old decisions.
+- **API:** two roles, enforced on the server by HTTP method: reading (`GET` under `/api/**` and `/actuator/**`) needs `VIEWER`, every other request there needs `OPERATOR`, which includes `VIEWER`; a refused request gets a `403` problem detail. `SecurityConfiguration` holds these rules, the headers and the error handling for every sign-in mode; the mode itself is a small `SignIn` contribution. Mode `basic` (default): stateless HTTP Basic, no session, no cookie, users from configuration with `DelegatingPasswordEncoder` passwords. Mode `oidc`: the dashboard signs in through an OpenID Connect provider (`oauth2Login`, session cookie, cookie-to-header CSRF tokens, sign-out, a longest session age), API clients send bearer JWTs (`oauth2ResourceServer`, stateless, no CSRF token needed); roles are mapped from a configurable claim (`OidcRoleMapping`). In every mode, state-changing requests that a browser marks as cross-site (`Sec-Fetch-Site`, or `Origin` where that is missing) are refused, the Content Security Policy allows only same-origin resources, and only `/actuator/health` is public. `GET /api/me` tells the dashboard the account's roles so it can disable what the role may not do; the server stays the authority. See [API](06-api.md#authentication) and [configuration](05-configuration.md#sign-in-and-roles-understudysecurity).
 - **Errors** never return stack traces or cluster internals; details go to the log.
 - **XML:** BPMN from the cluster is parsed with DOCTYPEs, external entities, external DTDs and schemas, and XInclude disabled.
 - **Container:** the image runs as a non-root user (uid 10001) on a JRE-only base.

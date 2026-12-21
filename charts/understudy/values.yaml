@@ -74,7 +74,8 @@ tasks: []
 #    outcome: refundApproved
 
 # Any further Spring Boot / Understudy settings, written as application.yaml content. Mounted as a file and
-# loaded with spring.config.additional-location, so it overrides the image's defaults.
+# loaded with spring.config.additional-location, so it overrides the image's defaults. Stored in a Secret, but
+# better keep passwords and tokens out of it: use extraEnv with a secretKeyRef.
 config: {}
 #  understudy:
 #    graduation:
@@ -133,6 +134,15 @@ ingress:
   tls: []
   #  - secretName: understudy-tls
   #    hosts: [understudy.example.com]
+
+# Restricts who may reach the pods, where the cluster's network plugin enforces policies.
+networkPolicy:
+  enabled: false
+  # NetworkPolicy peers allowed to call the HTTP port: the ingress controller, Prometheus. Empty allows everybody.
+  from: []
+  # NetworkPolicy egress rules. Empty leaves outgoing traffic open; otherwise list DNS, PostgreSQL, Camunda and, if
+  # used, the identity provider, the language model and GitHub.
+  egress: []
 
 resources:
   requests:

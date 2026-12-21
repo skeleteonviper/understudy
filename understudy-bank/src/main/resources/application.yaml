@@ -26,6 +26,9 @@ camunda:
     grpc-address: ${CAMUNDA_GRPC_ADDRESS:http://localhost:26500}
     auth:
       method: ${CAMUNDA_AUTH_METHOD:none}
+    worker:
+      defaults:
+        timeout: 30s # a job lost on a busy cluster comes back after this, not after five minutes
 
 # The branch sends real applications from the public HMDA register to the API above; see docs/13-home-loans.md.
 branch:

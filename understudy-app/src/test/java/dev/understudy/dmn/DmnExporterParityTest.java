@@ -300,4 +300,22 @@ class DmnExporterParityTest {
       return BigDecimal.valueOf(confidence).setScale(4, RoundingMode.HALF_UP);
     }
   }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void decidesSeveralVariablesAtOnce() {
+    String approve = "{\"decision\":\"APPROVE\",\"note\":\"say \\\"hi\\\"\",\"days\":2.5}";
+    DecisionTree tree = new DecisionTree(
+        Map.of("amount", FeatureType.NUMBER),
+        new DecisionTree.Node.Split("amount", new DecisionTree.Condition.LessThan(1000),
+            new DecisionTree.Node.Leaf("R1", approve, 50, 0.95),
+            new DecisionTree.Node.Leaf("R2", "{\"decision\":\"REJECT\",\"note\":null,\"days\":null}", 50, 0.95)), 100);
+    BrokerDmnEngine engine = BrokerDmnEngine.deploy(EXPORTER.export(DecisionRules.from(tree), DECISION_ID, "several"));
+
+    Map<String, Object> small = (Map<String, Object>) engine.evaluate(DECISION_ID, Map.of("amount", 10)).get("decision");
+    Map<String, Object> large = (Map<String, Object>) engine.evaluate(DECISION_ID, Map.of("amount", 5000)).get("decision");
+
+    assertThat(small).containsEntry("decision", "APPROVE").containsEntry("note", "say \"hi\"").containsEntry("days", 2.5);
+    assertThat(large).containsEntry("decision", "REJECT").containsEntry("note", null).containsEntry("days", null);
+  }
 }

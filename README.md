@@ -5,7 +5,7 @@
 
 Understudy watches how people complete Camunda 8 user tasks, learns a decision model in shadow mode, measures how often it agrees with them on live work, and graduates the task to a DMN decision only when the evidence says it is safe.
 
-Status: v0.4 (early, working end to end; no production reference yet). License: [Apache-2.0](LICENSE). Built for Camunda 8.10 (Orchestration Cluster, Java client, Spring Boot 4.2). It does not support Camunda 7.
+Status: v0.5 (early, working end to end; no production reference yet). License: [Apache-2.0](LICENSE). Built for Camunda 8.10 (Orchestration Cluster, Java client, Spring Boot 4.2). It does not support Camunda 7.
 
 ## See it in three minutes
 
@@ -76,13 +76,13 @@ Prerequisites: Java 21, Maven 3.9, Docker (Docker Desktop on Windows and macOS).
 3. Start Understudy (dashboard and API on port 8090):
 
    ```bash
-   java -jar understudy-app/target/understudy-app-0.5.0-SNAPSHOT.jar
+   java -jar understudy-app/target/understudy-app-0.5.0.jar
    ```
 
 4. In a second terminal, run the demo claims team (300 claims):
 
    ```bash
-   java -jar understudy-demo/target/understudy-demo-0.5.0-SNAPSHOT.jar
+   java -jar understudy-demo/target/understudy-demo-0.5.0.jar
    ```
 
    Understudy trains the first challenger automatically once 60 decisions are recorded.
@@ -90,14 +90,14 @@ Prerequisites: Java 21, Maven 3.9, Docker (Docker Desktop on Windows and macOS).
 5. Run the demo again so the challenger can predict new tasks in shadow mode:
 
    ```bash
-   java -jar understudy-demo/target/understudy-demo-0.5.0-SNAPSHOT.jar --demo.claims=150
+   java -jar understudy-demo/target/understudy-demo-0.5.0.jar --demo.claims=150
    ```
 
 6. Open the dashboard at <http://localhost:8090/> and sign in with `understudy` / `understudy`. Select `claim-triage:triage-claim`. When its stage is **Ready**, choose **Graduate**, review the proposal (**Download proposal**), then choose **Deploy**.
 
 7. Run the demo once more. Confident claims are now decided by the DMN; the rest still reach the simulated team.
 
-The default credentials `understudy` / `understudy` (an operator) are for local trials only. Set `UNDERSTUDY_USER` and `UNDERSTUDY_PASSWORD` for anything else, add read-only viewers, or sign in through your identity provider: see [sign-in and roles](docs/05-configuration.md#sign-in-and-roles-understudysecurity).
+The default credentials `understudy` / `understudy` (an operator) are for local trials only: with them, only your own machine can reach Understudy. Set `UNDERSTUDY_USER` and `UNDERSTUDY_PASSWORD` for anything else, add read-only viewers, or sign in through your identity provider: see [sign-in and roles](docs/05-configuration.md#sign-in-and-roles-understudysecurity).
 
 Want to see it on real data? Two complete examples:
 
@@ -112,7 +112,7 @@ Thinking about one of your own tasks? See [how to run a pilot](docs/14-pilot.md)
 - **Helm chart:** runs Understudy next to the Camunda 8 Helm chart, with PostgreSQL, two replicas and health probes. See the [chart README](charts/understudy/README.md).
 
   ```bash
-  helm install understudy oci://ghcr.io/skeleteonviper/charts/understudy --version 0.4.0 \
+  helm install understudy oci://ghcr.io/skeleteonviper/charts/understudy --version 0.5.0 \
     --set database.url=jdbc:postgresql://postgres:5432/understudy \
     --set secrets.existingSecret=understudy-credentials
   ```
@@ -167,11 +167,12 @@ understudy/
 | [08 Roadmap](docs/08-roadmap.md) | Planned next steps |
 | [09 Operations](docs/09-operations.md) | Metrics, Prometheus scraping, alert rules |
 | [10 Camunda 8 SaaS](docs/10-camunda-saas.md) | API client, client settings, global listener and authorizations on SaaS |
-| [11 Performance](docs/11-performance.md) | Measured capture throughput and how to reproduce it |
+| [11 Performance](docs/11-performance.md) | Measured throughput, and a 75-minute run with outages on real Camunda |
 | [12 Live issue desk](docs/12-live-issue-desk.md) | Real GitHub issues, Camunda's AI Agent connector, and the result of a first run |
 | [13 Home loans](docs/13-home-loans.md) | A complete bank process on real lending decisions, and what happened |
 | [14 Run a pilot](docs/14-pilot.md) | How to try Understudy on one of your own tasks |
 | [15 Connect your Camunda](docs/15-connect-your-camunda.md) | The five steps of the setup video, as text to copy |
+| [16 Security review](docs/16-security-review.md) | What an AI reviewer checked and found, and what was done about it |
 | [Helm chart](charts/understudy/README.md) | Installing on Kubernetes next to the Camunda 8 Helm chart, all values |
 | [Marketplace listing](docs/marketplace-listing.md) | Camunda Marketplace listing text (submission pending) |
 | [Contributing](CONTRIBUTING.md) | Build, tests, code standards, pull requests |

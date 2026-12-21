@@ -8,6 +8,7 @@ import dev.understudy.challenger.Challenger;
 import dev.understudy.challenger.ChallengerService;
 import dev.understudy.challenger.ChallengerStatus;
 import dev.understudy.config.UnderstudyProperties;
+import dev.understudy.domain.Literal;
 import dev.understudy.domain.TaskRef;
 import dev.understudy.metrics.UnderstudyMetrics;
 import java.time.Instant;
@@ -64,14 +65,22 @@ public class RoutingService {
   /**
    * @param challengerVersion the version the generated process was built from
    * @param understudyResult the DMN result {@code {decision, confidence, rule}}, or null if absent
+   * @param jobKey the job that asks. Camunda may hand it out twice, and the case must not be drawn or counted twice
+   * @param inputs the case's variables: Understudy decides it again itself, and the result must be the same
    */
   @Transactional
-  public RouteDecision route(TaskRef task, int challengerVersion, long processInstanceKey, Object understudyResult) {
-    RouteDecision decision = decide(task, challengerVersion, understudyResult);
-    routings.insert(task, challengerVersion, processInstanceKey, decision);
+  public RouteDecision route(TaskRef task, int challengerVersion, long processInstanceKey, long jobKey, Object understudyResult,
+      Map<String, Object> inputs) {
+    RouteDecision decision = decide(task, challengerVersion, understudyResult, inputs);
+    routings.insert(task, challengerVersion, processInstanceKey, jobKey, decision);
     metrics.routed(task, decision);
     log.debug("Routed process instance {} of {} to {}: {}", processInstanceKey, task, decision.route(), decision.reason());
     return decision;
+  }
+
+  /** The route already given to this job, when Camunda did not take the answer and hands it out again. */
+  public Optional<Route> routed(long jobKey) {
+    return routings.routeOf(jobKey);
   }
 
   /** Whether a process asked this challenger version for a route since then, which shows its graduation is deployed. */
@@ -83,7 +92,17 @@ public class RoutingService {
     return routings.counts(task);
   }
 
-  private RouteDecision decide(TaskRef task, int challengerVersion, Object understudyResult) {
+  /**
+   * Whether the deployed table decided this case as the challenger does. The process applies the table's result, so a table
+   * somebody edited could otherwise automate anything, even cases outside the limits, under the name of a proven rule.
+   */
+  private static boolean isLearned(Challenger challenger, Map<?, ?> result, Map<String, Object> inputs) {
+    return challenger.tree().predict(inputs)
+        .filter(own -> own.ruleId().equals(result.get(OUTPUT_RULE)) && Literal.isSame(own.label(), result.get(OUTPUT_DECISION)))
+        .isPresent();
+  }
+
+  private RouteDecision decide(TaskRef task, int challengerVersion, Object understudyResult, Map<String, Object> inputs) {
     Optional<Challenger> current = challengers.current(task);
     if (current.isEmpty()) {
       return new RouteDecision(RouteCause.NO_CHALLENGER, "no challenger", null);
@@ -97,11 +116,22 @@ public class RoutingService {
       return new RouteDecision(RouteCause.NOT_GRADUATED,
           "challenger v%d is %s".formatted(challenger.version(), challenger.status()), null);
     }
+    if (properties.policy(task).isEmpty()) {
+      log.warn("{} is graduated but no longer under understudy.tasks; people decide every case until it is", task);
+      return new RouteDecision(RouteCause.NO_POLICY, "the task has no policy any more", null);
+    }
     if (challenger.pause() != null) {
       return new RouteDecision(RouteCause.PROCESS_CHANGED, challenger.pause().reason(), null);
     }
     if (challengers.learningRestarted(challenger)) {
       return new RouteDecision(RouteCause.LEARNING_RESTARTED, "learn-from changed since training", null);
+    }
+    if (challengers.outcomesChanged(challenger)) {
+      return new RouteDecision(RouteCause.OUTCOMES_CHANGED, "the outcome variables changed since training", null);
+    }
+    if (challengers.policyChanged(challenger)) {
+      return new RouteDecision(RouteCause.POLICY_CHANGED,
+          "the policy's inputs, outcome, limits or when-missing changed since training", null);
     }
     if (!(understudyResult instanceof Map<?, ?> result)) {
       return new RouteDecision(RouteCause.NO_RESULT, "no challenger result", null);
@@ -121,6 +151,10 @@ public class RoutingService {
         .noneMatch(rule -> rule.automated() && rule.ruleId().equals(result.get(OUTPUT_RULE)))) {
       return new RouteDecision(RouteCause.RULE_NOT_ALLOWED,
           "rule %s may not decide on its own".formatted(result.get(OUTPUT_RULE)), confidence);
+    }
+    if (!isLearned(challenger, result, inputs)) {
+      return new RouteDecision(RouteCause.RESULT_CHANGED,
+          "the decision table's result is not what the challenger decides", confidence);
     }
     if (random.nextDouble() < properties.graduation().humanSampleRate()) {
       return new RouteDecision(RouteCause.AUDIT_SAMPLE, "audit sample", confidence);

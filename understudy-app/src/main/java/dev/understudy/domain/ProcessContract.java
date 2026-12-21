@@ -18,6 +18,9 @@ public final class ProcessContract {
   /** Process variable set by the route worker: {@link #ROUTE_AUTO} or {@link #ROUTE_HUMAN}. */
   public static final String VARIABLE_ROUTE = "understudyRoute";
 
+  /** Local to the step that applies a decision of several variables; it never reaches the process. */
+  public static final String VARIABLE_APPLIED = "understudyApplied";
+
   /** Route value: the learned decision stands. The generated gateway branches on it. */
   public static final String ROUTE_AUTO = "auto";
 

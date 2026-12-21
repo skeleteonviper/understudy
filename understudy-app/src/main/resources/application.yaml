@@ -26,6 +26,9 @@ management:
 camunda:
   client:
     mode: self-managed
+    # Jobs handled at once. A person's task waits for its job, so with the client's default of 1 a busy hour queues up.
+    # Keep it above understudy.reader.parallel and near the database pool size (spring.datasource.hikari, default 10).
+    execution-threads: ${UNDERSTUDY_WORKER_THREADS:8}
     rest-address: ${CAMUNDA_REST_ADDRESS:http://localhost:8080}
     grpc-address: ${CAMUNDA_GRPC_ADDRESS:http://localhost:26500}
     auth:
@@ -37,6 +40,11 @@ understudy:
     # "basic": HTTP Basic with the user above plus understudy.security.users. "oidc": sign-in through an
     # OpenID Connect provider (spring.security.oauth2.*), roles from understudy.security.oidc.
     mode: ${UNDERSTUDY_SECURITY_MODE:basic}
+    # With the default password only this machine can reach Understudy; true lifts that. See docker-compose.yaml.
+    allow-default-password: ${UNDERSTUDY_ALLOW_DEFAULT_PASSWORD:false}
+
+  # Optional: blank the inputs and the person of decisions closed longer ago than this, e.g. P365D.
+  retention: ${UNDERSTUDY_RETENTION:}
 
   workers:
     # Must match the job type of the cluster's global user task listener.
@@ -48,6 +56,7 @@ understudy:
     max-depth: 5                  # deepest decision path; keeps learned rules readable
     min-samples-leaf: 5           # smallest group of past decisions a rule may be based on
     min-training-decisions: 60    # decisions needed before the first challenger is trained
+    max-training-decisions: 50000 # only the newest ones are learned from; bounds memory and time
     holdout-fraction: 0.2         # newest share of decisions held back to backtest a challenger
     auto-train-interval: PT30S    # how often tasks are checked for their first challenger
 
@@ -74,7 +83,8 @@ understudy:
     proven-agreement: 0.95        # agreement that must be proven, not just measured (95% certainty)
     min-rule-decisions: 20        # checked decisions each rule needs before it may decide on its own
     process-check-interval: PT30S # how often a graduated task's process is checked for another deployed version
-    four-eyes: false              # true: whoever graduates a challenger may not deploy it
+    process-check-timeout: PT1H   # graduated tasks are paused when that check keeps failing for this long
+    four-eyes: false              # true: critical steps need two people, e.g. graduating and deploying
 
   # Tasks Understudy learns from. Only the listed variables are ever read or stored.
   tasks:

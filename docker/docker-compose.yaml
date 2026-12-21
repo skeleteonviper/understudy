@@ -20,7 +20,7 @@
 # Based on the official Camunda 8.10 lightweight Docker Compose distribution: one Orchestration
 # Cluster container (Zeebe, Operate, Tasklist, Admin) with H2 as secondary storage. Connectors
 # only run in the profile "agent", which the GitHub issue desk needs. Designed for local development,
-# not production.
+# not production: Camunda's API here needs no sign-in, so every port is open to this machine only.
 #
 #   Operate / Tasklist / Admin   http://localhost:<CAMUNDA_REST_PORT>   (demo / demo)
 #   Orchestration Cluster API    http://localhost:<CAMUNDA_REST_PORT>/v2, gRPC localhost:<CAMUNDA_GRPC_PORT>
@@ -47,9 +47,9 @@ services:
     container_name: understudy-orchestration
     image: camunda/camunda:${CAMUNDA_VERSION:-8.10.13}
     ports:
-      - "${CAMUNDA_REST_PORT:-8080}:8080"         # web apps + Orchestration Cluster REST API
-      - "${CAMUNDA_GRPC_PORT:-26500}:26500"       # gRPC (job workers)
-      - "${CAMUNDA_MANAGEMENT_PORT:-9600}:9600"   # management: health and metrics
+      - "127.0.0.1:${CAMUNDA_REST_PORT:-8080}:8080"         # web apps + Orchestration Cluster REST API
+      - "127.0.0.1:${CAMUNDA_GRPC_PORT:-26500}:26500"       # gRPC (job workers)
+      - "127.0.0.1:${CAMUNDA_MANAGEMENT_PORT:-9600}:9600"   # management: health and metrics
     mem_limit: 1g
     restart: on-failure
     healthcheck:
@@ -66,7 +66,7 @@ services:
       camunda-data-init:
         condition: service_completed_successfully
 
-  # Understudy's database. Reachable from this machine only.
+  # Understudy's database.
   postgres:
     container_name: understudy-postgres
     image: postgres:17-alpine
@@ -115,7 +115,7 @@ services:
       dockerfile: Dockerfile
     image: understudy:local
     ports:
-      - "${UNDERSTUDY_HOST_PORT:-8090}:8090"
+      - "127.0.0.1:${UNDERSTUDY_HOST_PORT:-8090}:8090"
     environment:
       CAMUNDA_REST_ADDRESS: http://orchestration:8080
       CAMUNDA_GRPC_ADDRESS: http://orchestration:26500
@@ -123,6 +123,7 @@ services:
       UNDERSTUDY_DB_PASSWORD: ${UNDERSTUDY_DB_PASSWORD:-understudy}
       UNDERSTUDY_USER: ${UNDERSTUDY_USER:-understudy}
       UNDERSTUDY_PASSWORD: ${UNDERSTUDY_PASSWORD:-understudy}
+      UNDERSTUDY_ALLOW_DEFAULT_PASSWORD: "true"    # the port above is open to this machine only
     restart: on-failure
     networks: [understudy]
     depends_on:

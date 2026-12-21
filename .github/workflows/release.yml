@@ -2,7 +2,11 @@
 #   - the container image ghcr.io/<owner>/understudy:<version> and :latest (linux/amd64 and linux/arm64),
 #   - the Helm chart as an OCI artifact under oci://ghcr.io/<owner>/charts,
 #   - a GitHub Release with generated notes, the service jar and the packaged chart.
-# The tagged commit must already carry the version in the POMs and in charts/understudy/Chart.yaml.
+# The tagged commit must be on main and already carry the version in the POMs and in charts/understudy/Chart.yaml.
+#
+# The build runs project code and every dependency's, so it has read access only; the job that may publish takes its
+# files and runs none of it outside the image build's container. Give the environment "release" required reviewers
+# in the repository settings, so that a pushed tag alone publishes nothing.
 name: Release
 
 on:
@@ -14,9 +18,8 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
-permissions:
-  contents: write   # create the GitHub Release
-  packages: write   # push the image and the chart to GHCR
+# Actions are pinned to commits, because a tag can be moved to other code; Dependabot proposes the updates.
+permissions: {}
 
 env:
   HELM_VERSION: v4.3.0
@@ -24,18 +27,31 @@ env:
   CHART_REPOSITORY: oci://ghcr.io/${{ github.repository_owner }}/charts
 
 jobs:
-  release:
-    name: Publish release
+  build:
+    name: Build and test
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # main too, for the check below
 
-      - uses: actions/setup-java@v6
+      - name: Check that the tagged commit is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not on main, so nobody reviewed it"
+            exit 1
+          fi
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: '21'
-          cache: maven
+          java-version: '21' # no cache: a release must not use files another workflow run has left there
 
       - name: Check versions match the tag
         id: version
@@ -56,10 +72,47 @@ jobs:
       - name: Build and test
         run: mvn --batch-mode --no-transfer-progress verify
 
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: ${{ env.HELM_VERSION }}
 
-      - uses: docker/login-action@v3
+      - name: Collect the jar and the chart
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          helm package charts/understudy --destination dist
+          cp "understudy-app/target/understudy-app-$VERSION.jar" dist/
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish release
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: build
+    environment: release
+    permissions:
+      contents: write   # create the GitHub Release
+      packages: write   # push the image and the chart to GHCR
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -68,7 +121,7 @@ jobs:
       # OCI labels (source, version, revision, licence, ...) and the tags <version> and latest; a pre-release
       # such as v1.2.0-rc.1 is not tagged latest.
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           images: ${{ env.IMAGE }}
           tags: |
@@ -79,7 +132,7 @@ jobs:
             org.opencontainers.image.licenses=Apache-2.0
 
       - name: Build and push image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -90,23 +143,24 @@ jobs:
           sbom: true
           provenance: mode=max
 
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
         with:
           version: ${{ env.HELM_VERSION }}
 
-      - name: Package and push the Helm chart
+      - name: Push the Helm chart
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
-          helm package charts/understudy --destination dist
-          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io --username "${{ github.actor }}" --password-stdin
-          helm push "dist/understudy-${{ steps.version.outputs.version }}.tgz" "$CHART_REPOSITORY"
+          echo "$REGISTRY_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          helm push "dist/understudy-$VERSION.tgz" "$CHART_REPOSITORY"
 
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
           prerelease=""
           case "$VERSION" in *-*) prerelease="--prerelease" ;; esac
-          cp "understudy-app/target/understudy-app-$VERSION.jar" dist/
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "Understudy $VERSION" $prerelease \
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "Understudy $VERSION" $prerelease \
             "dist/understudy-app-$VERSION.jar" "dist/understudy-$VERSION.tgz"

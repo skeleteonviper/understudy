@@ -17,7 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Every user task is recorded, with or without a policy: task volumes and handling times are
  * what show which tasks are worth automating. Inputs and decisions are only stored for tasks with
- * a policy, and only the variables that policy allow-lists.
+ * a policy, and only the variables that policy allow-lists; so is the person who decided.
  */
 @Service
 public class CaptureService {
@@ -57,7 +57,7 @@ public class CaptureService {
       }
       case COMPLETING -> {
         String outcome = policy.flatMap(p -> outcome(p, event)).orElse(null);
-        observations.decide(event, inputs, outcome);
+        observations.decide(policy.isPresent() ? event : event.withoutActor(), inputs, outcome);
         if (outcome != null) {
           shadow.score(event.task(), event.userTaskKey(), outcome);
         }
@@ -87,11 +87,11 @@ public class CaptureService {
   }
 
   private static Optional<String> outcome(TaskPolicy policy, TaskEvent event) {
-    Optional<String> outcome = Literal.of(event.variables().get(policy.outcome()));
+    Optional<String> outcome = Literal.of(policy.outcomes(), event.variables());
     if (outcome.isEmpty()) {
-      log.warn("User task {} of {} completed without a text, number or boolean '{}' variable; "
+      log.warn("User task {} of {} completed without a text, number or boolean in {}; "
               + "it is recorded without a decision and not used for learning",
-          event.userTaskKey(), event.task(), policy.outcome());
+          event.userTaskKey(), event.task(), policy.outcomes());
     }
     return outcome;
   }

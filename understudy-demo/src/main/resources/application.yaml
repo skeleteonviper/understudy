@@ -18,6 +18,9 @@ camunda:
       # The local docker/ environment leaves the API unprotected; set to basic or oidc for a
       # secured cluster and provide the matching camunda.client.auth.* credentials.
       method: ${CAMUNDA_AUTH_METHOD:none}
+    worker:
+      defaults:
+        timeout: 30s # a job lost on a busy cluster comes back after this, not after five minutes
 
 # Simulation settings (demo.claims, demo.noise, demo.drift, demo.seed, demo.handlers,
 # demo.poll-interval, demo.idle-timeout, demo.max-attempts) default to the values documented

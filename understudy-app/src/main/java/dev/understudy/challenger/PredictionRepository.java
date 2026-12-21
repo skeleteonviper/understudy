@@ -1,5 +1,6 @@
 package dev.understudy.challenger;
 
+import dev.understudy.config.CurrentUser.Actor;
 import dev.understudy.learning.DecisionTree.Verdict;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -101,13 +102,15 @@ public class PredictionRepository {
   /**
    * Agreement over a challenger's most recently scored confident predictions: after graduation
    * these are the audit samples, the only cases where people still check the challenger.
+   *
+   * @param after only decisions people made after it count
    */
-  public AgreementStats recentConfidentStats(long challengerId, double minConfidence, int window) {
+  public AgreementStats recentConfidentStats(long challengerId, double minConfidence, int window, Instant after) {
     String recent = """
         (SELECT predicted, confidence, agreed, review FROM prediction
-         WHERE challenger_id = :challenger AND scored_at IS NOT NULL AND predicted IS NOT NULL AND confidence >= :min
+         WHERE challenger_id = :challenger AND scored_at > :after AND predicted IS NOT NULL AND confidence >= :min
          ORDER BY scored_at DESC, user_task_key DESC LIMIT :window) recent""";
-    return aggregate(recent, challengerId, minConfidence, Map.of("window", window));
+    return aggregate(recent, challengerId, minConfidence, Map.of("window", window, "after", Timestamp.from(after)));
   }
 
   /** Checked confident predictions per rule: {@code {rule: [decisions, agreed]}}. */
@@ -125,6 +128,17 @@ public class PredictionRepository {
           counts.put(row.getString("rule_id"), new long[] {row.getLong("decisions"), row.getLong("agreed")});
         });
     return counts;
+  }
+
+  /** How many different people decided the tasks behind the checked confident predictions. */
+  public long deciders(long challengerId, double minConfidence) {
+    return jdbc.sql("""
+            SELECT COUNT(DISTINCT LOWER(o.decided_by)) FROM prediction p JOIN observation o ON o.user_task_key = p.user_task_key
+            WHERE p.challenger_id = :challenger AND p.scored_at IS NOT NULL AND p.predicted IS NOT NULL AND p.confidence >= :min""")
+        .param("challenger", challengerId)
+        .param("min", minConfidence)
+        .query(Long.class)
+        .single();
   }
 
   /** Confident disagreements nobody has reviewed yet. */
@@ -149,14 +163,27 @@ public class PredictionRepository {
         .optional();
   }
 
-  /** Stores a review; false when the disagreement was already reviewed, because a review is final. */
-  public boolean review(long challengerId, long userTaskKey, Review review, String note, String reviewer) {
+  /** Everybody who reviewed a disagreement since then. */
+  public List<Actor> reviewersSince(long challengerId, Instant since) {
     return jdbc.sql("""
-            UPDATE prediction SET review = :review, review_note = :note, reviewed_by = :reviewer, reviewed_at = :at
+            SELECT DISTINCT reviewed_by, reviewed_by_id FROM prediction
+            WHERE challenger_id = :challenger AND reviewed_at >= :since""")
+        .param("challenger", challengerId)
+        .param("since", Timestamp.from(since))
+        .query((row, index) -> new Actor(row.getString("reviewed_by"), row.getString("reviewed_by_id")))
+        .list();
+  }
+
+  /** Stores a review; false when the disagreement was already reviewed, because a review is final. */
+  public boolean review(long challengerId, long userTaskKey, Review review, String note, Actor reviewer) {
+    return jdbc.sql("""
+            UPDATE prediction SET review = :review, review_note = :note, reviewed_by = :reviewer, reviewed_by_id = :reviewerId,
+              reviewed_at = :at
             WHERE challenger_id = :challenger AND user_task_key = :key AND agreed = FALSE AND review IS NULL""")
         .param("review", review.name())
         .param("note", note)
-        .param("reviewer", reviewer)
+        .param("reviewer", reviewer.name())
+        .param("reviewerId", reviewer.id())
         .param("at", Timestamp.from(Instant.now()))
         .param("challenger", challengerId)
         .param("key", userTaskKey)

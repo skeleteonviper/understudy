@@ -200,6 +200,16 @@ function renderAccount() {
   const role = isOperator() ? 'OPERATOR' : state.me.roles[0];
   document.getElementById('account').textContent =
     `Signed in as ${state.me.name}${role ? ` · ${ROLE_LABELS[role] ?? role}` : ''}`;
+  document.getElementById('sign-out').hidden = !csrfToken(); // mode "basic" has no session to end
+}
+
+async function signOut() {
+  try {
+    const response = await api('/logout', { method: 'POST' });
+    window.location.assign(response.headers.get('Location') ?? '/');
+  } catch (error) {
+    showError(error);
+  }
 }
 
 function renderTasks() {
@@ -305,6 +315,7 @@ function evidenceSection(detail) {
         live.confident > 0 && live.confidentAgreement >= thresholds.agreementThreshold),
       evidenceRow('Proven agreement (95% certainty)', percent(live.provenAgreement),
         `at least ${percent(thresholds.provenAgreement)}`, live.provenAgreement >= thresholds.provenAgreement),
+      evidenceRow('Different people behind those decisions', count(detail.deciders), '', null),
       evidenceRow('Agreement on all predictions', percent(live.agreement), '', null),
       evidenceRow('Expected automation rate', percent(expectedAutomation(detail)), 'only rules proven one by one', null),
       evidenceRow('Declined (missing or unexpected inputs)', `${count(live.abstained)} of ${count(live.scored)}`, '', null));
@@ -439,7 +450,7 @@ function policySection(detail) {
     h('dl', { class: 'facts' },
       fact('Inputs (allow-list)', detail.policy.inputs.join(', ')),
       detail.policy.learnFrom ? fact('Learns from', `tasks created since ${new Date(detail.policy.learnFrom).toLocaleString()}`) : null,
-      fact('Decision variable', detail.policy.outcome)));
+      fact(detail.policy.outcomes.length > 1 ? 'Decision variables' : 'Decision variable', detail.policy.outcomes.join(', '))));
 }
 
 // ---- actions ----------------------------------------------------------------------------------
@@ -729,13 +740,16 @@ function dateTime(iso) {
   return iso ? new Date(iso).toLocaleString() : '—';
 }
 
-/** Decisions are stored as JSON literals ("APPROVE", 2500, true); strings are shown without quotes. */
+/** Decisions are stored as JSON literals ("APPROVE", 2500, true); strings are shown without quotes, several variables by name. */
 function literal(text) {
   if (text === null || text === undefined) {
     return '—';
   }
   try {
     const value = JSON.parse(text);
+    if (value !== null && typeof value === 'object') {
+      return Object.entries(value).map(([name, part]) => `${name}: ${part ?? '—'}`).join(', ');
+    }
     return typeof value === 'string' ? value : text;
   } catch {
     return text;
@@ -768,6 +782,7 @@ function select(id) {
   refresh();
 }
 
+document.getElementById('sign-out').addEventListener('click', signOut);
 window.addEventListener('hashchange', () => {
   const id = selectionFromHash();
   if (id && id !== state.selected) {

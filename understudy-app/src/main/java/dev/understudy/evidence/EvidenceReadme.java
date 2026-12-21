@@ -8,6 +8,7 @@ import static dev.understudy.evidence.EvidenceService.STATUS_HISTORY;
 
 import dev.understudy.challenger.Challenger;
 import dev.understudy.config.UnderstudyProperties;
+import dev.understudy.domain.Markdown;
 import dev.understudy.graduation.GraduationProposal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -37,7 +38,7 @@ public class EvidenceReadme {
         .append("`, element `").append(challenger.task().elementId()).append("`) |\n")
         .append("| Challenger version | ").append(challenger.version()).append(" |\n")
         .append("| Status at export | ").append(challenger.status())
-        .append(challenger.statusReason() == null ? "" : ": " + cell(challenger.statusReason())).append(" |\n")
+        .append(challenger.statusReason() == null ? "" : ": " + Markdown.text(challenger.statusReason())).append(" |\n")
         .append("| Trained | ").append(challenger.createdAt().truncatedTo(ChronoUnit.SECONDS)).append(", on ")
         .append(challenger.tree().trainedOn()).append(" past decisions |\n")
         .append("| DMN decision id | `").append(challenger.decisionId()).append("` |\n\n")
@@ -61,6 +62,7 @@ public class EvidenceReadme {
         - Decisions (`predicted`, `humanDecision`) are JSON values with their type: `"APPROVE"`, `2500`, `true`.
         - Inputs are the allow-listed variables of the task's policy, as the person saw them. Understudy never
           stores any other variable.
+        - `inputs` and `decidedBy` are `null` for old decisions of a replaced version when a retention period is set.
         - `decidedBy`, `reviewedBy` and `changedBy` are user ids: personal data. Handle the pack accordingly.
         - A prediction is confident when its `confidence` is at least min-confidence. Only confident predictions
           are ever automated, and graduation is judged on them.
@@ -74,6 +76,7 @@ public class EvidenceReadme {
       md.append("| `").append(GraduationProposal.REPORT_FILE)
           .append("` | Markdown | The graduation report as it was generated for the process owner's sign-off. |\n");
     }
+    md.append("| `earlier-proposals/` | | Proposals of this version that a later one took the place of, if there were any. |\n");
     md.append("| `").append(decisionFile).append("` | DMN 1.3 XML | The rules: one rule per path of the learned decision tree, ")
         .append(graduated
             ? "exactly as generated for graduation and deployment."
@@ -143,10 +146,5 @@ public class EvidenceReadme {
         status at export above is always current.
 
         """);
-  }
-
-  /** Keeps a free-text reason from breaking the table. */
-  private static String cell(String text) {
-    return text.replace("|", "\\|").replace('\n', ' ');
   }
 }

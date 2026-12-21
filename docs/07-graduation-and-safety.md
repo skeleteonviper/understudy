@@ -40,6 +40,17 @@ The **backtest** (computed at training on the newest `holdout-fraction` [0.2] of
 | Every confident disagreement is reviewed | | `N confident disagreements need a second person's review` |
 | At least one rule may decide on its own | 20 decisions per rule | `no single rule may decide on its own yet: ...` |
 
+### Two people
+
+With `four-eyes: true`, a step that starts automation needs a second person:
+
+- whoever graduated a challenger may not deploy it through Understudy. When your own pipeline deploys, require the second person there;
+- whoever demoted a challenger, or reviewed its disagreements since, may not graduate it again;
+- whoever graduated it may not confirm a changed process;
+- a disagreement cannot be reviewed when nobody knows who took the decision.
+
+People are compared by every name their account has: user name, `sub` and e-mail address, ignoring case. For this to work, the person's name in Camunda must be one of them. Understudy cannot know that two different accounts belong to one person.
+
 ### How strict should it be?
 
 | `proven-agreement` | Decisions needed with no disagreement | With one disagreement |
@@ -127,12 +138,13 @@ For every case, the generated process evaluates the DMN, then asks Understudy's 
 1. the task's current challenger is the version the process was built from;
 2. that challenger is `GRADUATED`;
 3. the process around it is the approved one, or an operator confirmed the change;
-4. it was trained with the policy's present `learn-from` date;
+4. the task is still under `understudy.tasks`, and the challenger was trained with the policy's present inputs, limits, when-missing values, `learn-from` date and outcome variables;
 5. the DMN returned a decision (no guard rule matched: every input is present, of the expected type and within the familiar range);
 6. its confidence is at least `min-confidence`;
 7. the language model and questions behind its text inputs, if any, are the ones it was proven with;
-8. the rule that decided has enough evidence of its own, and its decision is not in the policy's `people-only` list;
-9. the case is not drawn for the audit sample.
+8. Understudy decides the case again itself and gets the same decision from the same rule, so an edited decision table automates nothing it was not proven for;
+9. the rule that decided has enough evidence of its own, and its decision is not in the policy's `people-only` list;
+10. the case is not drawn for the audit sample.
 
 Otherwise a person decides, using a copy of the original user task with the same form and assignment. Every routing decision is stored with its reason in the `routing` table. The full list of reasons is in [architecture](04-architecture.md#routing).
 
@@ -177,13 +189,14 @@ Notes:
 
 ## Changing the process after graduation
 
-The evidence was gathered in one process. Change that process, and the decision may see other cases or inputs that mean something else. So Understudy compares every newly deployed version with the approved one, element by element:
+The evidence was gathered in one process. Change that process, and the decision may see other cases or inputs that mean something else. So Understudy compares every newly deployed version with the approved one, element by element, and does the same with the generated child process, which decides which cases are automated:
 
 - **Nothing that matters changed** (layout, labels, documentation, annotations): nothing happens.
 - **Anything else changed:** the task is paused within `process-check-interval` [30 seconds] and people decide every case. The dashboard names the changed elements. Cases that arrive before the check still go by the old approval.
+- **Nobody knows:** if the cluster cannot be asked for `process-check-timeout` [1 hour], the task is paused until the next successful check. `understudy.process.check.failures` counts failed checks.
 - **An old copy without the graduated decision was deployed:** people decide anyway, because that version no longer asks Understudy. The task is shown as paused, so nobody has to wonder why.
 
-Then either **Confirm process** (the inputs still mean the same and the same kind of cases arrive) or demote. Deploying the approved model again ends the pause by itself.
+Then either **Confirm process** (the inputs still mean the same and the same kind of cases arrive) or demote. Deploying the approved model again ends the pause by itself. A confirmation covers exactly the versions the pause names: if something else was deployed meanwhile, it is refused and you read the new reason first.
 
 When you know that the change touches the decision:
 
@@ -194,7 +207,7 @@ When you know that the change touches the decision:
 
 Understudy also refuses to deploy a proposal that would undo a change made to the process since it was generated.
 
-**What it cannot see:** it compares this process model only. If a job worker calculates `debtRatio` differently, or a decision table or called process elsewhere changes, the model looks the same. Demote before such changes; otherwise only the limits of the inputs and the audit sample can catch them.
+**What it cannot see:** it compares these two process models only. If only the generated decision table is replaced, by deploying it with an identical child process, the check sees nothing; the route worker then still decides every case again itself, and sends it to people when the table says something else. If a job worker calculates `debtRatio` differently, or a decision table or called process elsewhere changes, the model looks the same. Demote before such changes; otherwise only the limits of the inputs and the audit sample can catch them.
 
 ## Rolling back
 
@@ -210,15 +223,15 @@ Because routing checks the challenger version in the process against the current
 
 A demoted challenger can be graduated again once it meets the readiness rules.
 
-- Fresh evidence is required. Besides the usual rules, the last `drift-window` confident decisions (all made after the drift that demoted it, since people decide every case while it is demoted) must reach `agreement-threshold`. Until they do, readiness lists a `demoted: ...` blocker.
-- Graduating again does not rewrite the process. The deployed child process routes by challenger version, so lifting the demotion is enough: cases go to the challenger again from the next one, without a new deployment. The proposal stored the first time stays as it is: a version's proposal is written once and never replaced.
-- If no proposal is stored for the version (it was graduated by a version of Understudy that wrote proposals to disk), a fresh proposal is generated instead. It is made for the process as it is deployed today.
+- Fresh evidence is required. Besides the usual rules, `drift-window` confident decisions made after the demotion must reach `agreement-threshold`. Until they do, readiness lists a `demoted: ...` blocker.
+- Graduating again does not rewrite the process. The deployed child process routes by challenger version, so lifting the demotion is enough: cases go to the challenger again from the next one, without a new deployment. The proposal stored the first time stays as it is.
+- If no proposal is stored for the version (it was graduated by a version of Understudy that wrote proposals to disk), a fresh proposal is generated instead. It is made for the process as it is deployed today. The same happens when a proposal was never deployed and the process has changed since. Earlier proposals are kept and are part of the evidence pack.
 
 ## Limitations
 
 - **Decision trees only.** The challenger is a CART decision tree. There is no LLM or AI Agent challenger yet ([roadmap](08-roadmap.md)).
 - **Scalar values only.** Inputs and the outcome must be strings, numbers or booleans. Lists and objects are ignored as inputs and not accepted as outcomes. An input whose values have mixed types is not used.
-- **One outcome variable.** The person's decision must be written to one variable. Tasks whose outcome is several variables, or a document, are not supported.
+- **Decisions with a limited set of values.** A decision may be written to [several variables](05-configuration.md#decisions-of-several-variables), but free amounts, comments and documents cannot be learned.
 - **Inputs as seen at creation.** Inputs are recorded when the task is created. Values the person changes on the form are not used as inputs.
 - **Predictions start with new tasks.** Tasks created before a challenger existed are never predicted or scored.
 - **Control characters.** A learned value that is a string with control characters cannot be written to DMN without changing its meaning. Exporting such a challenger is refused with HTTP 409, so it cannot graduate.
@@ -226,4 +239,6 @@ A demoted challenger can be graduated again once it meets the readiness rules.
 - **Camunda user tasks only.** Only user tasks implemented as Camunda user tasks (`zeebe:userTask`) are observed and can graduate. Job worker-based user tasks are not.
 - **Linked or external forms only.** A user task with an embedded form (`camunda-forms:bpmn:`) cannot graduate, because the form lives in the parent process and cannot move to the child. Deploy the form and link it by `formId`. A linked form bound with `bindingType="deployment"` is refused too, because the form is not part of the deployment that holds the child process: bind it as `latest` (the default) or by `versionTag`.
 - **No `deployment` bindings elsewhere in the process.** The changed process gets a deployment of its own, so a decision, form, script or process that another step binds with `bindingType="deployment"` would be missing. Graduation is refused with the ids of those steps. Bind them by `versionTag` or as `latest`, deploy the process and graduate again; the evidence stays.
+- **Roles are for all tasks.** `VIEWER` and `OPERATOR` cover every task and tenant of one Understudy. When teams must not see or change each other's tasks, run one Understudy per team.
+- **Texts can be tuned.** Somebody who finds wording that misleads the language model can use it again, and the drift check, which looks at all rules together, notices a few such cases late. Use a higher `human-sample-rate` for tasks with `readings`.
 - **Tenants are separate.** Each tenant gathers its own evidence and graduates on its own, even for the same process.

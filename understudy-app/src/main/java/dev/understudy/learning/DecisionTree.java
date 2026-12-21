@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * A learned challenger: a binary decision tree whose every leaf becomes one readable rule. It is
@@ -48,6 +49,24 @@ public record DecisionTree(
     Map<String, Object> used = new HashMap<>(values);
     used.keySet().retainAll(features.keySet());
     return new DecisionTree(features, root, trainedOn, familiar, known, used);
+  }
+
+  /**
+   * Whether it was learned with other settings than these, as far as the tree itself shows: it uses an input that is
+   * gone, judges values outside a limit, or fills in missing inputs differently. For trees stored without a record of
+   * their settings. A limit that was widened does not show, but the tree then only keeps abstaining more than it must.
+   */
+  public boolean contradicts(List<String> inputs, Map<String, Range> limits, Map<String, Object> missing) {
+    Map<String, Object> used = new HashMap<>(missing);
+    used.keySet().retainAll(features.keySet());
+    return !inputs.containsAll(features.keySet())
+        || limits.entrySet().stream().anyMatch(limit ->
+            !familiar.containsKey(limit.getKey()) || !familiar.get(limit.getKey()).isWithin(limit.getValue()))
+        || !literals(used).equals(literals(whenMissing));
+  }
+
+  private static Map<String, Optional<String>> literals(Map<String, Object> values) {
+    return values.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, value -> Literal.of(value.getValue())));
   }
 
   /** The inputs with missing ones replaced by the given values. */

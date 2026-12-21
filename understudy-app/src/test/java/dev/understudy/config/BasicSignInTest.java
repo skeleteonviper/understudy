@@ -156,6 +156,34 @@ class BasicSignInTest {
   }
 
   @Test
+  void aLoginIsPausedAfterTooManyWrongPasswords() throws Exception {
+    for (int i = 0; i < LoginThrottle.MAX_FAILURES; i++) {
+      as("mallory", "guess-" + i, get("/api/tasks")).andExpect(status().isUnauthorized());
+    }
+    as("MALLORY", "one-more", get("/api/tasks"))
+        .andExpect(status().isTooManyRequests())
+        .andExpect(header().exists(HttpHeaders.RETRY_AFTER));
+    as("vera", "vera-secret", get("/api/tasks")).andExpect(status().isOk());
+  }
+
+  @Test
+  void changesFromAnotherOriginAreRefusedWithoutFetchMetadata() throws Exception {
+    as("otto", "otto-secret", post(TASK_PATH + "/challengers").header("Host", "understudy.example:8090")
+        .header("Origin", "http://evil.example"))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.detail").value("Changes started by another site are refused."));
+    as("otto", "otto-secret", post(TASK_PATH + "/challengers").header("Host", "understudy.example").header("Origin", "null"))
+        .andExpect(status().isForbidden());
+    verifyNoInteractions(challengers);
+
+    as("otto", "otto-secret", post(TASK_PATH + "/challengers").header("Host", "understudy.example:8090")
+        .header("Origin", "http://understudy.example:8090")).andExpect(status().isCreated());
+    as("otto", "otto-secret", post(TASK_PATH + "/challengers").header("Host", "10.0.0.7:8090")
+        .header("X-Forwarded-Host", "understudy.example").header("Origin", "https://understudy.example"))
+        .andExpect(status().isCreated());
+  }
+
+  @Test
   void actuatorReadsNeedTheViewerRoleAndWritesTheOperatorRole() throws Exception {
     // No Actuator endpoints in this slice: 404 means the request got past security.
     as("vera", "vera-secret", get("/actuator/prometheus")).andExpect(status().isNotFound());

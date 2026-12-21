@@ -21,7 +21,6 @@ import dev.understudy.challenger.ChallengerRepository;
 import dev.understudy.challenger.ChallengerService;
 import dev.understudy.challenger.ChallengerStatus;
 import dev.understudy.challenger.Readiness;
-import dev.understudy.config.CurrentUser;
 import dev.understudy.config.UnderstudyProperties.Graduation;
 import dev.understudy.config.UnderstudyProperties;
 import dev.understudy.dmn.DmnExporter;
@@ -85,7 +84,7 @@ class GraduationServiceTest {
     // graduation files belong to a stored challenger version
     ChallengerRepository stored = new ChallengerRepository(database.jdbc(), database.json());
     for (int version = 1; version <= 3; version++) {
-      stored.insert(TASK, version, Fixtures.tree(), shadow.backtest(), null, null, "trained");
+      stored.insert(TASK, version, Fixtures.tree(), shadow.backtest(), null, null, null, "trained");
     }
     when(challengers.current(TASK)).thenReturn(Optional.of(shadow));
     when(challengers.liveStats(shadow)).thenReturn(new AgreementStats(20, 0, 20, 12, 12));
@@ -155,7 +154,7 @@ class GraduationServiceTest {
     order.verify(graduator).rewrite(eq(ORIGINAL_XML), spec.capture());
     order.verify(challengers).markGraduated(shadow);
     assertThat(spec.getValue()).isEqualTo(new GraduationSpec(
-        TASK, shadow.decisionId(), Fixtures.OUTCOME, 3, Fixtures.properties().workers().routeJobType(), null));
+        TASK, shadow.decisionId(), List.of(Fixtures.OUTCOME), 3, Fixtures.properties().workers().routeJobType(), null));
   }
 
   @Test
@@ -274,6 +273,7 @@ class GraduationServiceTest {
     order.verify(resources).tenantId(TaskRef.DEFAULT_TENANT);
     order.verify(resources).send();
     order.verifyNoMoreInteractions();
+    verify(challengers).recordEvent(any(), eq("deployed as deployment 77"));
     assertThat(deployment).isEqualTo(new Deployment(77, List.of(
         new DeployedResource("decision", layout.decisionId(), 3, 11),
         new DeployedResource("process", layout.childProcessId(), 1, 12),
@@ -292,18 +292,53 @@ class GraduationServiceTest {
   void fourEyesKeepsThePersonWhoGraduatedFromDeploying() {
     graduated();
     store(layout);
-    when(challengers.statusChangedBy(any())).thenReturn(Optional.of(CurrentUser.name()));
-    UnderstudyProperties defaults = Fixtures.properties();
-    GraduationService strict = new GraduationService(
-        challengers, proposals, definitions, graduator, new DmnExporter(), new GraduationReport(), client,
-        new TransactionTemplate(database.transactions()),
-        new UnderstudyProperties(defaults.workers(), defaults.tasks(), defaults.learning(),
-            new Graduation(0.9, 0.95, 10, 0.05, 0.9, 10, 0.7, 1, true, Duration.ofSeconds(30)), defaults.reader(), defaults.git()));
+    when(challengers.statusChangedByCurrentUser(any())).thenReturn(true);
 
-    assertThatThrownBy(() -> strict.deploy(TASK))
+    assertThatThrownBy(() -> fourEyes().deploy(TASK))
         .isInstanceOf(ConflictException.class)
         .hasMessageContaining("another person must deploy it");
     verifyNoInteractions(client);
+  }
+
+  @Test
+  void fourEyesKeepsWhoeverDemotedOrReviewedFromGraduatingAgain() {
+    Challenger demoted = demoted();
+    store(layout);
+
+    when(challengers.reviewedByCurrentUser(demoted)).thenReturn(true);
+    assertThatThrownBy(() -> fourEyes().propose(TASK))
+        .isInstanceOf(ConflictException.class).hasMessageContaining("another person must graduate it again");
+
+    when(challengers.reviewedByCurrentUser(demoted)).thenReturn(false);
+    when(challengers.statusChangedByCurrentUser(demoted)).thenReturn(true);
+    assertThatThrownBy(() -> fourEyes().propose(TASK)).isInstanceOf(ConflictException.class);
+    verify(challengers, never()).markGraduated(any());
+
+    when(challengers.statusChangedByCurrentUser(demoted)).thenReturn(false);
+    fourEyes().propose(TASK);
+    verify(challengers).markGraduated(demoted);
+  }
+
+  @Test
+  void fourEyesKeepsThePersonWhoGraduatedFromConfirmingAChangedProcess() {
+    Challenger graduated = Fixtures.challenger(3, ChallengerStatus.GRADUATED);
+    when(challengers.current(TASK)).thenReturn(Optional.of(new Challenger(3, TASK, 3, graduated.status(), null,
+        graduated.tree(), graduated.backtest(), null, graduated.createdAt(), graduated.statusChangedAt(), null,
+        new Challenger.Pause(3, "process version 3 differs"), null)));
+    when(challengers.statusChangedByCurrentUser(any())).thenReturn(true);
+
+    assertThatThrownBy(() -> fourEyes().confirmProcess(TASK, 3))
+        .isInstanceOf(ConflictException.class).hasMessageContaining("another person must confirm");
+    verify(challengers, never()).approveProcess(any(), any());
+  }
+
+  private GraduationService fourEyes() {
+    UnderstudyProperties defaults = Fixtures.properties();
+    return new GraduationService(
+        challengers, proposals, definitions, graduator, new DmnExporter(), new GraduationReport(), client,
+        new TransactionTemplate(database.transactions()),
+        new UnderstudyProperties(defaults.workers(), defaults.tasks(), defaults.learning(),
+            new Graduation(0.9, 0.95, 10, 0.05, 0.9, 10, 0.7, 1, true, Duration.ofSeconds(30), Duration.ofHours(1)), defaults.reader(), defaults.git(), null));
   }
 
   @Test

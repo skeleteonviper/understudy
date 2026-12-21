@@ -1,11 +1,13 @@
 package dev.understudy.challenger;
 
 import dev.understudy.capture.ObservationRepository;
+import dev.understudy.config.CurrentUser.Actor;
 import dev.understudy.config.CurrentUser;
 import dev.understudy.config.UnderstudyProperties;
 import dev.understudy.config.UnderstudyProperties.Graduation;
 import dev.understudy.config.UnderstudyProperties.Learning;
 import dev.understudy.config.UnderstudyProperties.TaskPolicy;
+import dev.understudy.domain.BusyException;
 import dev.understudy.domain.ConflictException;
 import dev.understudy.domain.Literal;
 import dev.understudy.domain.NotFoundException;
@@ -23,7 +25,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Collectors;
+import java.util.concurrent.Semaphore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -46,6 +48,7 @@ public class ChallengerService {
   private final ObservationRepository observations;
   private final UnderstudyProperties properties;
   private final UnderstudyMetrics metrics;
+  private final Semaphore training = new Semaphore(1);
 
   public ChallengerService(
       ChallengerRepository challengers,
@@ -71,13 +74,14 @@ public class ChallengerService {
   }
 
   /**
-   * Learns a new challenger version from every decision recorded so far, or since the policy's
-   * learn-from date, and puts it in shadow mode. The backtest trains on the older decisions and scores the newest ones, so the reported
-   * numbers describe how the model does on decisions it has not seen.
+   * Learns a new challenger version from the decisions recorded so far (the newest {@link
+   * Learning#maxTrainingDecisions()}), or since the policy's learn-from date, and puts it in shadow mode. The backtest trains on the older decisions and scores the
+   * newest ones, so the reported numbers describe how the model does on decisions it has not seen.
    *
    * @throws NotFoundException when the task has no policy
    * @throws ConflictException when the current challenger is graduated, there is too little data, or
    *     a concurrent training (on any node) changed the task's challengers meanwhile
+   * @throws BusyException when this node is training another challenger
    */
   @Transactional
   public Challenger train(TaskRef task) {
@@ -90,7 +94,7 @@ public class ChallengerService {
     Learned learned = learn(task, policy);
     int version = challengers.nextVersion(task);
     previous.ifPresent(old -> challengers.updateStatus(old, ChallengerStatus.RETIRED, "replaced by v" + version));
-    return save(task, version, learned)
+    return save(task, version, policy, learned)
         .orElseThrow(() -> new ConflictException(
             "Challenger v%d of %s was just trained by another request".formatted(version, task)));
   }
@@ -111,7 +115,7 @@ public class ChallengerService {
     if (challengers.nextVersion(task) != 1) {
       return Optional.empty();
     }
-    return save(task, 1, learn(task, policy));
+    return save(task, 1, policy, learn(task, policy));
   }
 
   private TaskPolicy policy(TaskRef task) {
@@ -119,11 +123,29 @@ public class ChallengerService {
         .orElseThrow(() -> new NotFoundException("No Understudy policy is configured for " + task));
   }
 
+  /** One training at a time: each holds up to the largest allowed number of decisions in memory. */
   private Learned learn(TaskRef task, TaskPolicy policy) {
+    if (!training.tryAcquire()) {
+      throw new BusyException("Another challenger is being trained; try again when it is done");
+    }
+    try {
+      return learnAlone(task, policy);
+    } finally {
+      training.release();
+    }
+  }
+
+  private Learned learnAlone(TaskRef task, TaskPolicy policy) {
     Learning learning = properties.learning();
-    List<Example> examples = observations.decidedExamples(task, policy.learnFrom()).stream()
+    List<Example> examples = observations.decidedExamples(task, policy.learnFrom(), learning.maxTrainingDecisions()).stream()
+        .filter(example -> hasOutcomesOf(policy, example.label()))
         .map(example -> new Example(DecisionTree.filled(example.features(), policy.whenMissing()), example.label()))
         .toList();
+    List<String> unknown = policy.peopleOnly().stream()
+        .filter(reserved -> examples.stream().noneMatch(example -> Literal.holds(example.label(), reserved))).toList();
+    if (!unknown.isEmpty()) {
+      log.warn("people-only of {} names {}, which nobody has decided yet: check the spelling", task, unknown);
+    }
     if (examples.size() < learning.minTrainingDecisions()) {
       throw new ConflictException("%s has %d decided tasks%s; training needs at least %d".formatted(task, examples.size(),
           policy.learnFrom() == null ? "" : " since " + policy.learnFrom(), learning.minTrainingDecisions()));
@@ -141,11 +163,11 @@ public class ChallengerService {
   }
 
   /** Empty when a concurrent training already claimed the version. */
-  private Optional<Challenger> save(TaskRef task, int version, Learned learned) {
+  private Optional<Challenger> save(TaskRef task, int version, TaskPolicy policy, Learned learned) {
     DecisionTree tree = learned.tree();
     Backtest backtest = learned.backtest();
     Optional<Challenger> trained = challengers.insert(
-        task, version, tree, backtest, properties.readerOf(task), learnFrom(task),
+        task, version, tree, backtest, properties.readerOf(task), policy.learnFrom(), policy.fingerprint(),
         "trained on %d decisions".formatted(learned.examples()));
     trained.ifPresent(challenger -> {
       metrics.trained(task);
@@ -163,10 +185,15 @@ public class ChallengerService {
     return predictions.stats(challenger.id(), properties.graduation().minConfidence());
   }
 
-  /** Agreement over the most recent confident decisions people checked: the drift window. */
+  /**
+   * Agreement over the most recent confident decisions people checked: the drift window. After a demotion it starts
+   * empty, because decisions from before it, reviewed or not, cannot show that the cause is gone.
+   */
   public AgreementStats recentStats(Challenger challenger) {
     Graduation graduation = properties.graduation();
-    return predictions.recentConfidentStats(challenger.id(), graduation.minConfidence(), graduation.driftWindow());
+    Instant after = challenger.status() == ChallengerStatus.DEMOTED ? challenger.statusChangedAt() : Instant.EPOCH;
+    return predictions.recentConfidentStats(
+        challenger.id(), graduation.minConfidence(), graduation.driftWindow(), after);
   }
 
   /** What still stands between the challenger and graduation; nothing when it is ready. */
@@ -197,6 +224,12 @@ public class ChallengerService {
     if (learningRestarted(challenger)) {
       blockers.add("learn-from changed since training; train a new challenger");
     }
+    if (outcomesChanged(challenger)) {
+      blockers.add("the outcome variables changed since training; train a new challenger");
+    }
+    if (policyChanged(challenger)) {
+      blockers.add("the policy's inputs, outcome, limits or when-missing changed since training; train a new challenger");
+    }
     long unreviewed = predictions.unreviewed(challenger.id(), graduation.minConfidence());
     if (unreviewed > 0) {
       blockers.add("%d confident disagreements need a second person's review".formatted(unreviewed));
@@ -210,7 +243,7 @@ public class ChallengerService {
       AgreementStats recent = recentStats(challenger);
       if (recent.confident() < graduation.driftWindow()
           || recent.confidentAgreement() < graduation.agreementThreshold()) {
-        blockers.add("demoted: the last %d confident decisions must reach the %s threshold (now %d at %s)"
+        blockers.add("demoted: the last %d confident decisions since then must reach the %s threshold (now %d at %s)"
             .formatted(graduation.driftWindow(), percent(graduation.agreementThreshold()),
                 recent.confident(), percent(recent.confidentAgreement())));
       }
@@ -225,20 +258,22 @@ public class ChallengerService {
   public List<RuleEvidence> ruleEvidence(Challenger challenger) {
     Graduation graduation = properties.graduation();
     Map<String, long[]> counts = predictions.ruleCounts(challenger.id(), graduation.minConfidence());
-    Set<String> peopleOnly = properties.policy(challenger.task()).stream()
-        .flatMap(policy -> policy.peopleOnly().stream())
-        .flatMap(decision -> Literal.of(decision).stream())
-        .collect(Collectors.toSet());
+    Optional<TaskPolicy> policy = properties.policy(challenger.task());
     return challenger.tree().leaves().stream()
         .map(leaf -> {
           long[] checked = counts.getOrDefault(leaf.ruleId(), new long[2]);
           boolean automated = leaf.confidence() >= graduation.minConfidence()
-              && !peopleOnly.contains(leaf.label())
+              && policy.isPresent() && !policy.get().isForPeople(leaf.label())
               && checked[0] >= graduation.minRuleDecisions()
               && checked[1] >= graduation.agreementThreshold() * checked[0];
           return new RuleEvidence(leaf.ruleId(), checked[0], checked[1], automated);
         })
         .toList();
+  }
+
+  /** How many different people made the decisions that its confident predictions were checked against. */
+  public long deciders(Challenger challenger) {
+    return predictions.deciders(challenger.id(), properties.graduation().minConfidence());
   }
 
   /**
@@ -254,14 +289,18 @@ public class ChallengerService {
     String person = predictions.disagreeingPerson(challenger.id(), userTaskKey)
         .orElseThrow(() -> new NotFoundException("Challenger v%d of %s has no disagreement on user task %d"
             .formatted(challenger.version(), task, userTaskKey)));
-    String reviewer = CurrentUser.name();
-    if (reviewer.equals(person)) {
-      throw new ConflictException("%s took this decision; another person must review it".formatted(reviewer));
+    Actor reviewer = CurrentUser.actor();
+    if (CurrentUser.is(person)) {
+      throw new ConflictException("%s took this decision; another person must review it".formatted(reviewer.name()));
+    }
+    if (person.isBlank() && properties.graduation().fourEyes()) {
+      throw new ConflictException(("Camunda named nobody for user task %d, so nobody can be shown to be a second person; "
+          + "assign the task before it is completed").formatted(userTaskKey));
     }
     if (!predictions.review(challenger.id(), userTaskKey, review, note, reviewer)) {
       throw new ConflictException("The disagreement on user task %d is already reviewed".formatted(userTaskKey));
     }
-    log.info("{} reviewed the disagreement on user task {} of {}: {} was right", reviewer, userTaskKey, task, review);
+    log.info("{} reviewed the disagreement on user task {} of {}: {} was right", reviewer.name(), userTaskKey, task, review);
   }
 
   /** Whether another language model or other questions now produce its text inputs: its evidence is then void. */
@@ -277,6 +316,30 @@ public class ChallengerService {
     return !Objects.equals(challenger.learnFrom(), learnFrom(challenger.task()));
   }
 
+  /** Whether the policy's decision is made of other variables than the ones it learned to set. */
+  public boolean outcomesChanged(Challenger challenger) {
+    return properties.policy(challenger.task())
+        .filter(policy -> !challenger.tree().leaves().stream().allMatch(leaf -> hasOutcomesOf(policy, leaf.label())))
+        .isPresent();
+  }
+
+  /**
+   * Whether the policy's inputs, limits or when-missing are others than the ones training built into it: a limit that
+   * was tightened since would otherwise never reach the cases it decides.
+   */
+  public boolean policyChanged(Challenger challenger) {
+    return properties.policy(challenger.task())
+        .filter(policy -> challenger.policy() == null
+            ? challenger.tree().contradicts(policy.features(), policy.limits(), policy.whenMissing())
+            : !challenger.policy().equals(policy.fingerprint()))
+        .isPresent();
+  }
+
+  private static boolean hasOutcomesOf(TaskPolicy policy, String decision) {
+    Set<String> names = policy.outcomes().size() == 1 ? Set.of() : Set.copyOf(policy.outcomes());
+    return Literal.names(decision).equals(names);
+  }
+
   private Instant learnFrom(TaskRef task) {
     return properties.policy(task).map(TaskPolicy::learnFrom).orElse(null);
   }
@@ -290,6 +353,27 @@ public class ChallengerService {
     challengers.approveProcess(challenger, process);
   }
 
+  /** The generated child process an operator confirmed; empty while only the stored proposal's is approved. */
+  public Optional<Map<String, String>> approvedChild(Challenger challenger) {
+    return challengers.approvedChild(challenger);
+  }
+
+  /** @param child null when only the one of the stored proposal is approved */
+  public void approveChild(Challenger challenger, Map<String, String> child) {
+    challengers.approveChild(challenger, child);
+  }
+
+  /** Its processes were just compared with the approved ones. */
+  public void processChecked(Challenger challenger) {
+    challengers.processChecked(challenger);
+  }
+
+  /** Since when nobody knows whether its processes changed: the last check, or its graduation when that is newer. */
+  public Instant processCheckedAt(Challenger challenger) {
+    return challengers.processCheckedAt(challenger).filter(checked -> checked.isAfter(challenger.statusChangedAt()))
+        .orElse(challenger.statusChangedAt());
+  }
+
   /** Sends every case to people until {@link #resume}, without touching the evidence or the graduation. */
   @Transactional
   public void pause(Challenger challenger, int processVersion, String reason) {
@@ -298,16 +382,33 @@ public class ChallengerService {
     }
   }
 
+  /**
+   * Ends the pause of the given challenger as the caller read it.
+   *
+   * @return false when it is not paused for that reason (any more)
+   */
   @Transactional
-  public void resume(Challenger challenger, String reason) {
-    if (challengers.resume(challenger, reason)) {
+  public boolean resume(Challenger challenger, String reason) {
+    boolean resumed = challengers.resume(challenger, reason);
+    if (resumed) {
       log.info("Challenger v{} of {} decides again: {}", challenger.version(), challenger.task(), reason);
     }
+    return resumed;
   }
 
-  /** Who brought the challenger into its present status, e.g. who graduated it. */
-  public Optional<String> statusChangedBy(Challenger challenger) {
-    return challengers.statusChangedBy(challenger);
+  /** Whether the signed-in person brought the challenger into its present status, e.g. graduated it. */
+  public boolean statusChangedByCurrentUser(Challenger challenger) {
+    return challengers.statusChangedBy(challenger).filter(Actor::isCurrentUser).isPresent();
+  }
+
+  /** Whether the signed-in person reviewed any of its disagreements since it came into its present status. */
+  public boolean reviewedByCurrentUser(Challenger challenger) {
+    return predictions.reviewersSince(challenger.id(), challenger.statusChangedAt()).stream().anyMatch(Actor::isCurrentUser);
+  }
+
+  /** Adds an event that is no change of status, e.g. a deployment, with the signed-in person to the history. */
+  public void recordEvent(Challenger challenger, String event) {
+    challengers.recordEvent(challenger, event);
   }
 
   /**

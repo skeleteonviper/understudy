@@ -43,8 +43,10 @@ Built for operations: PostgreSQL, multiple replicas, Kubernetes health probes, a
 - Readable decision-tree challenger, exported to DMN 1.3 with proven parity
 - Graduation refused until shadow evidence meets your thresholds
 - Minimal, reviewable BPMN diff plus a GRADUATION.md evidence report
+- Decisions of several variables, learned and checked as one
 - Audit sampling, automatic drift demotion and a kill switch
 - Dashboard and REST API; Helm chart and GHCR image
+- Security review by an AI agent and a 75-minute run with outages, both written up in the docs
 
 ## Links
 

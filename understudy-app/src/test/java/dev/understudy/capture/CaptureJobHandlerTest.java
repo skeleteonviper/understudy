@@ -9,25 +9,34 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import dev.understudy.capture.TaskEvent.Lifecycle;
 import dev.understudy.domain.ProcessContract;
+import dev.understudy.domain.TaskRef;
+import dev.understudy.jobs.JobAnswer;
 import dev.understudy.support.Fixtures;
 import io.camunda.client.api.CamundaFuture;
+import io.camunda.client.api.command.ClientException;
 import io.camunda.client.api.command.CompleteJobCommandStep1;
+import io.camunda.client.api.command.FailJobCommandStep1;
+import io.camunda.client.api.command.ProblemException;
+import io.camunda.client.api.command.FailJobCommandStep1.FailJobCommandStep2;
 import io.camunda.client.api.response.ActivatedJob;
 import io.camunda.client.api.response.UserTaskProperties;
 import io.camunda.client.api.search.enums.JobKind;
 import io.camunda.client.api.search.enums.ListenerEventType;
 import io.camunda.client.api.worker.JobClient;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Answers;
 import org.mockito.ArgumentCaptor;
 
 class CaptureJobHandlerTest {
@@ -96,6 +105,7 @@ class CaptureJobHandlerTest {
   @Test
   void theTaskHeaderOfAGeneratedFallbackTaskTakesPrecedence() {
     when(job.getElementId()).thenReturn("triage-claim-human");
+    when(job.getBpmnProcessId()).thenReturn(TASK.childProcessId());
     when(job.getCustomHeaders()).thenReturn(Map.of(ProcessContract.HEADER_TASK, TASK.toString()));
 
     handler.handle(client, job);
@@ -117,14 +127,18 @@ class CaptureJobHandlerTest {
   }
 
   @Test
-  void failsOpenOnAnInvalidTaskHeader() {
+  void aProcessThatOnlyClaimsToBeAnotherTaskIsRecordedAsItself() {
+    when(job.getBpmnProcessId()).thenReturn("copied-process");
+    when(job.getCustomHeaders()).thenReturn(Map.of(ProcessContract.HEADER_TASK, TASK.toString()));
+    handler.handle(client, job);
     when(job.getCustomHeaders()).thenReturn(Map.of(ProcessContract.HEADER_TASK, "no-separator"));
-
     handler.handle(client, job);
 
-    verifyNoInteractions(capture);
-    assertThat(registry.get("understudy.capture.failures").tags("event", "completing").counter().count()).isEqualTo(1);
-    assertCompletedWithoutVariables();
+    ArgumentCaptor<TaskEvent> event = ArgumentCaptor.forClass(TaskEvent.class);
+    verify(capture, times(2)).record(event.capture());
+    assertThat(event.getAllValues()).extracting(TaskEvent::task)
+        .containsOnly(new TaskRef("copied-process", TASK.elementId()));
+    assertThat(registry.get("understudy.foreign.jobs").tag("job", "capture").counter().count()).isEqualTo(2);
   }
 
   @Test
@@ -147,6 +161,44 @@ class CaptureJobHandlerTest {
         .hasMessageContaining("reserved for Understudy's global user task listener")
         .hasMessageContaining("BPMN_ELEMENT");
     verifyNoInteractions(capture, client);
+  }
+
+  @Test
+  void anAnswerTheBusyClusterRefusesIsTriedAgainWithoutUsingUpARetry() {
+    when(complete.send()).thenThrow(new ClientException("timed out between gateway and broker"));
+    when(job.getRetries()).thenReturn(3);
+    FailJobCommandStep1 fail = mock(FailJobCommandStep1.class);
+    FailJobCommandStep2 again = mock(FailJobCommandStep2.class, Answers.RETURNS_SELF);
+    when(client.newFailCommand(job)).thenReturn(fail);
+    when(fail.retries(3)).thenReturn(again);
+
+    handler.handle(client, job);
+
+    verify(again).retryBackoff(Duration.ofSeconds(1));
+    verify(again).send();
+  }
+
+  @Test
+  void anAnswerForAJobThatIsGoneIsDropped() {
+    CompleteJobCommandStep1 complete = mock(CompleteJobCommandStep1.class);
+    when(client.newCompleteCommand(job)).thenReturn(complete);
+    ProblemException gone = mock(ProblemException.class);
+    when(gone.code()).thenReturn(404);
+    when(complete.send()).thenThrow(gone);
+
+    JobAnswer.send(client, job, complete);
+
+    verify(client, never()).newFailCommand(job);
+  }
+
+  @Test
+  void anAnswerTheClusterRejectsForGoodUsesUpRetriesSoThatAnIncidentShowsIt() {
+    CompleteJobCommandStep1 complete = mock(CompleteJobCommandStep1.class);
+    ProblemException rejected = mock(ProblemException.class);
+    when(rejected.code()).thenReturn(400);
+    when(complete.send()).thenThrow(rejected);
+
+    assertThatThrownBy(() -> JobAnswer.send(client, job, complete)).isSameAs(rejected);
   }
 
   private void assertCompletedWithoutVariables() {

@@ -4,7 +4,9 @@ import static dev.understudy.support.Fixtures.TASK;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.sun.net.httpserver.HttpServer;
@@ -34,6 +36,8 @@ class PullRequestServiceTest {
       "POST /repos/acme/models/git/refs", "{}",
       "POST /repos/acme/models/pulls", "{\"html_url\": \"https://git.example/pull/7\"}");
 
+  private static final String REFUSAL = "{\"message\": \"Reference already exists\", \"server\": \"internal-7\"}";
+
   private final GraduationService graduation = mock(GraduationService.class);
   private final List<String> requests = new ArrayList<>();
   private String refused = "";
@@ -45,7 +49,7 @@ class PullRequestServiceTest {
     github.createContext("/", exchange -> {
       String call = exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath();
       requests.add(call + " " + new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-      byte[] body = ANSWERS.getOrDefault(call, "{}").getBytes(StandardCharsets.UTF_8);
+      byte[] body = (call.equals(refused) ? REFUSAL : ANSWERS.getOrDefault(call, "{}")).getBytes(StandardCharsets.UTF_8);
       exchange.sendResponseHeaders(call.equals(refused) ? 422 : 200, body.length);
       exchange.getResponseBody().write(body);
       exchange.close();
@@ -64,6 +68,7 @@ class PullRequestServiceTest {
   void commitsTheProposalInOneStepAndOpensThePullRequest() {
     assertThat(service("acme/models").open(TASK).url()).isEqualTo("https://git.example/pull/7");
 
+    verify(graduation).recordPullRequest(any(), eq("https://git.example/pull/7"));
     assertThat(requests).hasSize(5);
     assertThat(requests.get(1)).contains("\"path\":\"bpmn/GRADUATION.md\"", "the evidence", "base1");
     assertThat(requests.get(3)).contains("refs/heads/understudy/claim_triage__triage_claim-v3", "commit1");
@@ -74,7 +79,7 @@ class PullRequestServiceTest {
   void saysWhichStepGitHubRefused() {
     refused = "POST /repos/acme/models/git/refs";
     assertThatThrownBy(() -> service("acme/models").open(TASK))
-        .isInstanceOf(ConflictException.class).hasMessageContaining("refused POST /git/refs with status 422");
+        .isInstanceOf(ConflictException.class).hasMessage("GitHub refused POST /git/refs with status 422: Reference already exists");
     assertThat(requests).noneMatch(request -> request.contains("/pulls"));
   }
 
@@ -89,6 +94,6 @@ class PullRequestServiceTest {
     UnderstudyProperties plain = Fixtures.properties();
     Git git = new Git("http://127.0.0.1:" + github.getAddress().getPort(), repository, "main", "bpmn", "test-token");
     return new PullRequestService(graduation, new UnderstudyProperties(
-        plain.workers(), plain.tasks(), plain.learning(), plain.graduation(), plain.reader(), git), new JsonMapper());
+        plain.workers(), plain.tasks(), plain.learning(), plain.graduation(), plain.reader(), git, null), new JsonMapper());
   }
 }

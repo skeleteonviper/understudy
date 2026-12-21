@@ -393,7 +393,7 @@ public class BpmnGraduator {
         Map.entry("DECISION_ID", spec.decisionId()),
         Map.entry("ROUTE_JOB_TYPE", spec.routeJobType()),
         Map.entry("READ_JOB_TYPE", Objects.requireNonNullElse(spec.readJobType(), "")),
-        Map.entry("OUTCOME_VARIABLE", spec.outcomeVariable()),
+        Map.entry("OUTCOME_VARIABLE", spec.outcomeVariables().getFirst()),
         Map.entry("HUMAN_TASK_ID", task.elementId()),
         Map.entry("HEADER_TASK", ProcessContract.HEADER_TASK),
         Map.entry("HEADER_CHALLENGER_VERSION", ProcessContract.HEADER_CHALLENGER_VERSION),
@@ -402,6 +402,9 @@ public class BpmnGraduator {
         Map.entry("ROUTE_AUTO", ProcessContract.ROUTE_AUTO),
         Map.entry("OUTPUT_DECISION", DmnExporter.OUTPUT_DECISION))));
     removeTemplateComments(child);
+    if (spec.outcomeVariables().size() > 1) {
+      applyEach(child, spec.outcomeVariables());
+    }
 
     Element placeholder = elements(child.getElementsByTagNameNS(BPMN_NS, "userTask")).getFirst();
     Element copy = (Element) child.importNode(userTask, true);
@@ -417,6 +420,23 @@ public class BpmnGraduator {
     insertAfter(extensions, childElements(placeholder)); // the placeholder's incoming and outgoing flows
     addTaskHeader(extensions, task);
     return child;
+  }
+
+  /**
+   * A script task sets one variable. For a decision of several, it keeps the whole decision to itself and output
+   * mappings write each part to its own variable.
+   */
+  private static void applyEach(Document child, List<String> outcomeVariables) {
+    Element script = elements(child.getElementsByTagNameNS(ZEEBE_NS, "script")).getFirst();
+    script.setAttribute("resultVariable", ProcessContract.VARIABLE_APPLIED);
+    Element mapping = child.createElementNS(ZEEBE_NS, qualified(script.getPrefix(), "ioMapping"));
+    appendIndented((Element) script.getParentNode(), mapping);
+    for (String name : outcomeVariables) {
+      Element output = child.createElementNS(ZEEBE_NS, qualified(script.getPrefix(), "output"));
+      output.setAttribute("source", "=" + ProcessContract.VARIABLE_APPLIED + "." + name);
+      output.setAttribute("target", name);
+      appendIndented(mapping, output);
+    }
   }
 
   /** Lets the capture worker map the copied task back to the task it was graduated from. */
