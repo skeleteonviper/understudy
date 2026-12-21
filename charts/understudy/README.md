@@ -60,7 +60,7 @@ Every replica shares one PostgreSQL database. No shared volume is needed. The ro
 4. Install the chart from GHCR:
 
    ```bash
-   helm install understudy oci://ghcr.io/skeleteonviper/charts/understudy --version 0.4.0 \
+   helm install understudy oci://ghcr.io/skeleteonviper/charts/understudy --version 0.5.0 \
      --namespace camunda \
      --set database.url=jdbc:postgresql://postgres.camunda.svc:5432/understudy \
      --set secrets.existingSecret=understudy-credentials \

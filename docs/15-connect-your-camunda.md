@@ -4,7 +4,7 @@ The written version of the [setup video](../README.md#see-it-in-three-minutes). 
 
 ## 1. Download
 
-Download `understudy-app-0.4.0.jar` from the [latest release](https://github.com/skeleteonviper/understudy/releases/latest). There is also a container image and a [Helm chart](../charts/understudy/README.md).
+Download `understudy-app-0.5.0.jar` from the [latest release](https://github.com/skeleteonviper/understudy/releases/latest). There is also a container image and a [Helm chart](../charts/understudy/README.md).
 
 ## 2. Start a database
 
@@ -60,7 +60,7 @@ See [permissions on a secured cluster](05-configuration.md#permissions-on-a-secu
 ## 4. Start Understudy
 
 ```bash
-java -jar understudy-app-0.4.0.jar --spring.config.additional-location=file:./understudy.yaml
+java -jar understudy-app-0.5.0.jar --spring.config.additional-location=file:./understudy.yaml
 ```
 
 Wait for `Started UnderstudyApplication` and leave it running.
