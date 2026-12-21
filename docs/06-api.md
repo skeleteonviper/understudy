@@ -29,6 +29,8 @@ How people and clients sign in depends on `understudy.security.mode` (see [confi
 | `basic` (default) | The browser's HTTP Basic prompt | HTTP Basic credentials |
 | `oidc` | Sign-in through your OpenID Connect provider (Keycloak, Entra ID, Okta...), kept in a session cookie | A bearer JWT from the same provider |
 
+**Changes from a browser** are accepted only from Understudy's own pages. The browser says where a request comes from (`Sec-Fetch-Site`, or `Origin` where it does not send that, as over plain HTTP); the origin must be the host it asked. Behind a proxy, keep the `Host` header or set `X-Forwarded-Host`. Scripts and other clients send neither header and are not affected. HTTP Basic sends the password with every request, so use HTTPS for anything but your own machine.
+
 ### Roles
 
 | Role | May |
@@ -160,7 +162,8 @@ Response `200`:
   "thresholds": {
     "minConfidence": 0.9, "agreementThreshold": 0.95, "minShadowDecisions": 50,
     "humanSampleRate": 0.05, "demotionThreshold": 0.9, "driftWindow": 30,
-    "provenAgreement": 0.95, "minRuleDecisions": 20, "fourEyes": false, "processCheckInterval": "PT30S"
+    "provenAgreement": 0.95, "minRuleDecisions": 20, "fourEyes": false, "processCheckInterval": "PT30S",
+    "processCheckTimeout": "PT1H"
   },
   "rules": {
     "inputs": [ { "name": "claimAmount", "feelType": "number" }, { "name": "priorClaims", "feelType": "number" } ],
@@ -169,6 +172,7 @@ Response `200`:
       { "id": "R1", "tests": ["< 20000", "< 3"], "outcome": "\"STANDARD\"", "confidence": 0.93, "support": 40 }
     ]
   },
+  "deciders": 4,
   "disagreements": [
     {
       "userTaskKey": 2251799813685321,
@@ -187,13 +191,14 @@ Response `200`:
 - `policy` is `null` for a task that is observed but not configured.
 - `rules` are the challenger's rules exactly as they would be exported to DMN (`tests` in input order, `-` for "any"); `null` without a challenger.
 - Outcomes and decisions are literals: strings keep their JSON quotes.
+- `deciders`: how many different people made the decisions behind the confident evidence. A single one is worth a closer look.
 - `disagreements`: the 20 most recent, newest first.
 
 Errors: `404` if the task is neither configured nor ever observed; `400` if `{task}` is not a task reference.
 
 ## POST /api/tasks/{task}/challengers
 
-Trains a new challenger version from every decision recorded so far, or since the policy's `learn-from` date. It starts in `SHADOW`. A previous non-graduated version is retired, and its shadow evidence does not carry over.
+Trains a new challenger version from the decisions recorded so far (the newest `max-training-decisions`), or since the policy's `learn-from` date. It starts in `SHADOW`. A previous non-graduated version is retired, and its shadow evidence does not carry over.
 
 ```bash
 curl -u understudy:understudy -X POST http://localhost:8090/api/tasks/claim-triage:triage-claim/challengers
@@ -205,6 +210,7 @@ Response `201`: the challenger, in the same shape as `challenger` in the scoreca
 |---|---|
 | 404 | No policy is configured for the task |
 | 409 | The current challenger is `GRADUATED` (demote first); fewer than `min-training-decisions` decisions; no decision has a complete, consistently typed set of inputs; another request trained the same task at the same moment |
+| 429 | This replica is training another challenger |
 
 ## POST /api/tasks/{task}/process-confirmation
 
@@ -220,7 +226,7 @@ Response `204`.
 | Status | When |
 |---|---|
 | 404 | No challenger has been trained |
-| 409 | The challenger is not paused; another version was deployed meanwhile; the process does not use the graduated decision |
+| 409 | The challenger is not paused; another version of the process or of the generated child process was deployed meanwhile; the process does not use the graduated decision; with `four-eyes`, you graduated the challenger yourself |
 
 ## GET /api/tasks/{task}/challenger.dmn
 
@@ -263,7 +269,7 @@ A `DEMOTED` challenger that meets the thresholds again can be graduated again wi
 | Status | When |
 |---|---|
 | 404 | No policy; no challenger; the process is not deployed; the element id is not in the model |
-| 409 | Not ready (the `reasons` list the blockers); the challenger is not `SHADOW` or `DEMOTED`; the element cannot be graduated (not a user task, job worker-based user task, embedded form, not in this process); the process is deployed to several tenants; the status changed meanwhile |
+| 409 | Not ready (the `reasons` list the blockers); the challenger is not `SHADOW` or `DEMOTED`; the element cannot be graduated (not a user task, job worker-based user task, embedded form, not in this process); the process is deployed to several tenants; the status changed meanwhile; with `four-eyes`, you demoted the challenger yourself |
 | 502 | The cluster could not be reached or rejected the call |
 
 ## GET /api/tasks/{task}/graduation.zip
@@ -282,7 +288,7 @@ Response `200`, `application/zip`, file name `understudy-<slug>-v<version>.zip`.
 
 ## GET /api/tasks/{task}/evidence.zip
 
-Everything an auditor needs about one challenger, as one archive: a `README.md` explaining each file, `GRADUATION.md` (once graduated), the DMN decision, the backtest, every prediction with the person's decision, every disagreement, the routing audit trail, and every status change with its reason. Lists are JSON Lines. Inputs are only the allow-listed ones.
+Everything an auditor needs about one challenger, as one archive: a `README.md` explaining each file, `GRADUATION.md` (once graduated), the DMN decision, the backtest, every prediction with the person's decision, every disagreement, the routing audit trail, every status change with its reason and who made it, and earlier proposals of the version if there were any. Lists are JSON Lines. Inputs are only the allow-listed ones.
 
 `?version=2` selects a version, retired or not; without it the current challenger is used.
 
@@ -295,6 +301,8 @@ Response `200`, `application/zip`, file name `understudy-evidence-<slug>-v<versi
 | Status | When |
 |---|---|
 | 404 | No challenger, or no such version |
+| 409 | The pack is larger than 1 GB |
+| 429 | Two packs are being prepared or downloaded from this replica already |
 
 The pack names the people who decided (`decidedBy`), so treat it as personal data. Challengers trained before v0.2 have no status history before their next status change.
 
@@ -362,7 +370,7 @@ Response `204`.
 |---|---|
 | 400 | Missing or invalid body |
 | 404 | No challenger, or the current challenger has no disagreement on this user task |
-| 409 | Already reviewed, or the reviewer took the decision in question |
+| 409 | Already reviewed, or the reviewer took the decision in question; with `four-eyes`, also when nobody knows who took it |
 
 ## Error format
 
@@ -387,6 +395,7 @@ Every error is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem det
 | 403 | `Forbidden`: the role does not allow the request, the CSRF token is missing or invalid (mode `oidc`), or a browser sent a cross-site change. `detail` says which | |
 | 404 | `Not found` | |
 | 409 | `Not possible right now` | `reasons`: list of strings (may be empty) |
+| 429 | `Busy`: too many exports or trainings at once, or too many wrong passwords. Try again after `Retry-After` seconds | |
 | 500 | `Unexpected error` | |
 | 502 | `Camunda cluster error` | `camundaStatus`: the cluster's HTTP status, when there was one |
 
