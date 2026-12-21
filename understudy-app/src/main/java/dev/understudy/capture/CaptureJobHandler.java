@@ -3,6 +3,7 @@ package dev.understudy.capture;
 import dev.understudy.capture.TaskEvent.Lifecycle;
 import dev.understudy.domain.ProcessContract;
 import dev.understudy.domain.TaskRef;
+import dev.understudy.metrics.UnderstudyMetrics.ForeignJob;
 import dev.understudy.metrics.UnderstudyMetrics;
 import io.camunda.client.api.response.ActivatedJob;
 import io.camunda.client.api.response.UserTaskProperties;
@@ -77,7 +78,7 @@ public class CaptureJobHandler implements JobHandler {
     };
   }
 
-  private static TaskEvent toEvent(Lifecycle lifecycle, ActivatedJob job) {
+  private TaskEvent toEvent(Lifecycle lifecycle, ActivatedJob job) {
     Long userTaskKey = userTaskKey(job);
     if (userTaskKey == null) {
       throw new IllegalStateException("Task listener job " + job.getKey() + " carries no user task key");
@@ -94,13 +95,32 @@ public class CaptureJobHandler implements JobHandler {
 
   /**
    * Human fallback tasks in graduated processes carry the original task in a header, so their
-   * decisions keep counting for the task they stand in for.
+   * decisions keep counting for the task they stand in for. The header counts only in the process
+   * generated for that very task: any other process that has it, say a copy, would feed evidence to a
+   * task it has nothing to do with, so there it is just another user task.
    */
-  private static TaskRef taskRef(ActivatedJob job) {
+  private TaskRef taskRef(ActivatedJob job) {
+    TaskRef own = new TaskRef(job.getBpmnProcessId(), job.getElementId(), job.getTenantId());
     String header = job.getCustomHeaders().get(ProcessContract.HEADER_TASK);
-    return header != null
-        ? TaskRef.parse(header).inTenant(job.getTenantId())
-        : new TaskRef(job.getBpmnProcessId(), job.getElementId(), job.getTenantId());
+    if (header == null) {
+      return own;
+    }
+    Optional<TaskRef> claimed = claimed(header, job.getTenantId());
+    if (claimed.filter(task -> task.childProcessId().equals(job.getBpmnProcessId())).isPresent()) {
+      return claimed.get();
+    }
+    metrics.foreignJob(ForeignJob.CAPTURE);
+    log.warn("User task '{}' of process '{}' claims to be '{}', but Understudy did not generate that process for it; "
+        + "it is recorded as a task of its own", job.getElementId(), job.getBpmnProcessId(), header);
+    return own;
+  }
+
+  private static Optional<TaskRef> claimed(String header, String tenant) {
+    try {
+      return Optional.of(TaskRef.parse(header).inTenant(tenant));
+    } catch (IllegalArgumentException invalid) {
+      return Optional.empty();
+    }
   }
 
   /** A variable set to null carries no information to learn from, so it counts as absent. */

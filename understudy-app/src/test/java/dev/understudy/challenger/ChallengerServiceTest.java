@@ -194,6 +194,7 @@ class ChallengerServiceTest {
         .isInstanceOf(NotFoundException.class);
 
     challengers.review(TASK, 100, Review.CHALLENGER, "dana overlooked the amount");
+    assertThat(challengers.deciders(challenger)).isEqualTo(2);
 
     assertThat(challengers.liveStats(challenger).confidentAgreed()).isEqualTo(11);
     assertThat(challengers.recentStats(challenger).confidentAgreed()).isEqualTo(9);

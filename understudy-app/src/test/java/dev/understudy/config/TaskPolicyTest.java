@@ -35,6 +35,20 @@ class TaskPolicyTest {
     assertRefused(Map.of("outcomes", "decision,risk-tier"), "plain names");
   }
 
+  @Test
+  void refusesTwoTasksThatWouldShareOneGeneratedProcess() {
+    Map<String, String> settings = new HashMap<>();
+    for (int i = 0; i < 2; i++) {
+      String task = "understudy.tasks[" + i + "].";
+      settings.putAll(Map.of(task + "process-id", i == 0 ? "claim-triage" : "claim_triage", task + "element-id", "x",
+          task + "inputs", "amount", task + "outcome", "decision"));
+    }
+    Binder binder = new Binder(List.of(new MapConfigurationPropertySource(settings)));
+
+    assertThatThrownBy(() -> binder.bind("understudy", UnderstudyProperties.class)).rootCause()
+        .hasMessageContaining("'claim-triage:x' and 'claim_triage:x' would share the generated process");
+  }
+
   private static void assertRefused(Map<String, String> outcomes, String problem) {
     assertThatThrownBy(() -> bind(outcomes)).rootCause().hasMessageContaining(problem);
   }

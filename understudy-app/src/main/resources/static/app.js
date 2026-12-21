@@ -305,6 +305,7 @@ function evidenceSection(detail) {
         live.confident > 0 && live.confidentAgreement >= thresholds.agreementThreshold),
       evidenceRow('Proven agreement (95% certainty)', percent(live.provenAgreement),
         `at least ${percent(thresholds.provenAgreement)}`, live.provenAgreement >= thresholds.provenAgreement),
+      evidenceRow('Different people behind those decisions', count(detail.deciders), '', null),
       evidenceRow('Agreement on all predictions', percent(live.agreement), '', null),
       evidenceRow('Expected automation rate', percent(expectedAutomation(detail)), 'only rules proven one by one', null),
       evidenceRow('Declined (missing or unexpected inputs)', `${count(live.abstained)} of ${count(live.scored)}`, '', null));

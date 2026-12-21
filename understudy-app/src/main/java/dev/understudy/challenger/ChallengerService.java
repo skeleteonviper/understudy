@@ -250,6 +250,11 @@ public class ChallengerService {
         .toList();
   }
 
+  /** How many different people made the decisions that its confident predictions were checked against. */
+  public long deciders(Challenger challenger) {
+    return predictions.deciders(challenger.id(), properties.graduation().minConfidence());
+  }
+
   /**
    * Records a second person's judgement on a disagreement. It is final, so evidence cannot be adjusted later.
    *

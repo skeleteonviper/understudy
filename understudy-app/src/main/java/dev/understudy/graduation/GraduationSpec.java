@@ -25,8 +25,6 @@ public record GraduationSpec(
     String routeJobType,
     String readJobType) {
 
-  private static final String CHILD_PROCESS_PREFIX = "understudy_process_";
-
   public GraduationSpec {
     Objects.requireNonNull(task, "task");
     requireText(decisionId, "decisionId");
@@ -43,7 +41,7 @@ public record GraduationSpec(
 
   /** The BPMN process id of the generated child process for a task. */
   public static String childProcessId(TaskRef task) {
-    return CHILD_PROCESS_PREFIX + task.slug();
+    return task.childProcessId();
   }
 
   /** The BPMN process id of the generated child process. */

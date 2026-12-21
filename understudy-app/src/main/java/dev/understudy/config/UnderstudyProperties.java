@@ -18,6 +18,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -50,6 +51,16 @@ public record UnderstudyProperties(
             throw new IllegalArgumentException(
                 "Tenant '%s' of a task is not in understudy.workers.tenant-ids".formatted(tenant));
           });
+    }
+    if (tasks != null) {
+      Map<String, TaskRef> generated = new HashMap<>();
+      tasks.stream().map(TaskPolicy::ref).distinct().forEach(task -> {
+        TaskRef other = generated.putIfAbsent(task.childProcessId() + " " + task.tenantId(), task);
+        if (other != null) {
+          throw new IllegalArgumentException(("Tasks '%s' and '%s' would share the generated process '%s', because their ids "
+              + "differ only in special characters; rename one of them").formatted(other, task, task.childProcessId()));
+        }
+      });
     }
     if (reader != null && tasks != null && (reader.url().isBlank() || reader.model().isBlank())
         && tasks.stream().anyMatch(policy -> !policy.readings().isEmpty())) {

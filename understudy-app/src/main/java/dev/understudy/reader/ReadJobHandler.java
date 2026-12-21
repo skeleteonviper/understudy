@@ -4,6 +4,7 @@ import dev.understudy.config.UnderstudyProperties;
 import dev.understudy.config.UnderstudyProperties.TaskPolicy;
 import dev.understudy.domain.ProcessContract;
 import dev.understudy.domain.TaskRef;
+import dev.understudy.metrics.UnderstudyMetrics.ForeignJob;
 import dev.understudy.metrics.UnderstudyMetrics;
 import io.camunda.client.api.response.ActivatedJob;
 import io.camunda.client.api.worker.JobClient;
@@ -16,7 +17,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Handles the read step of generated processes: answers the policy's questions before the DMN decides. When the model
- * fails, the answers are set to null and the DMN abstains, so the case goes to a person instead of waiting.
+ * fails, the answers are set to null and the DMN abstains, so the case goes to a person instead of waiting. A job of
+ * another process than the one generated for its task fails, so nobody else can use the model through Understudy.
  */
 @Component
 public class ReadJobHandler implements JobHandler {
@@ -37,6 +39,11 @@ public class ReadJobHandler implements JobHandler {
   public void handle(JobClient client, ActivatedJob job) {
     TaskRef task = TaskRef.parse(job.getCustomHeaders().getOrDefault(ProcessContract.HEADER_TASK, ""))
         .inTenant(job.getTenantId());
+    if (!task.childProcessId().equals(job.getBpmnProcessId())) {
+      metrics.foreignJob(ForeignJob.READ);
+      throw new IllegalStateException("Read job of element '%s' in process '%s' names task '%s', but only process '%s' reads for it"
+          .formatted(job.getElementId(), job.getBpmnProcessId(), task, task.childProcessId()));
+    }
     Map<String, Reading> readings = properties.policy(task).map(TaskPolicy::readings).orElse(Map.of());
     Map<String, Object> answers = new HashMap<>();
     readings.keySet().forEach(name -> answers.put(name, null));

@@ -43,6 +43,10 @@ public class UnderstudyMetrics {
   static final String GRADUATIONS = "understudy.graduations";
   static final String DEPLOYMENTS = "understudy.deployments";
   static final String DEMOTIONS = "understudy.demotions";
+  static final String FOREIGN_JOBS = "understudy.foreign.jobs";
+
+  /** The kind of a job that names a task whose generated process it does not come from. */
+  public enum ForeignJob { CAPTURE, ROUTE, READ }
 
   /** Who pulled a graduated challenger back. */
   public enum Demotion {
@@ -64,6 +68,9 @@ public class UnderstudyMetrics {
     this.properties = properties;
     for (Lifecycle event : Lifecycle.values()) {
       captureFailures(name(event));
+    }
+    for (ForeignJob kind : ForeignJob.values()) {
+      foreignJobs(kind);
     }
     for (TaskPolicy policy : properties.tasks()) {
       for (Demotion trigger : Demotion.values()) {
@@ -126,6 +133,15 @@ public class UnderstudyMetrics {
 
   public void demoted(TaskRef task, Demotion trigger) {
     demotions(task, trigger).increment();
+  }
+
+  /** A process that was not generated for it claimed to be a task: a copy, or an attempt to feed its evidence. */
+  public void foreignJob(ForeignJob kind) {
+    foreignJobs(kind).increment();
+  }
+
+  private Counter foreignJobs(ForeignJob kind) {
+    return counter(FOREIGN_JOBS, "Jobs naming a task whose generated process they do not come from", Tags.of("job", name(kind)));
   }
 
   private Counter captureFailures(String event) {

@@ -130,6 +130,17 @@ public class PredictionRepository {
     return counts;
   }
 
+  /** How many different people decided the tasks behind the checked confident predictions. */
+  public long deciders(long challengerId, double minConfidence) {
+    return jdbc.sql("""
+            SELECT COUNT(DISTINCT LOWER(o.decided_by)) FROM prediction p JOIN observation o ON o.user_task_key = p.user_task_key
+            WHERE p.challenger_id = :challenger AND p.scored_at IS NOT NULL AND p.predicted IS NOT NULL AND p.confidence >= :min""")
+        .param("challenger", challengerId)
+        .param("min", minConfidence)
+        .query(Long.class)
+        .single();
+  }
+
   /** Confident disagreements nobody has reviewed yet. */
   public long unreviewed(long challengerId, double minConfidence) {
     return jdbc.sql("""
