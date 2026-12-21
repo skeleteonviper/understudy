@@ -33,7 +33,7 @@ public final class Fixtures {
   public static final String REVIEW = "\"REVIEW\"";
 
   /** Graduation needs 10 confident shadow decisions at 95% agreement; drift is judged over 10. */
-  public static final Graduation GRADUATION = new Graduation(0.9, 0.95, 10, 0.05, 0.9, 10, 0.7, 1, false, Duration.ofSeconds(30));
+  public static final Graduation GRADUATION = new Graduation(0.9, 0.95, 10, 0.05, 0.9, 10, 0.7, 1, false, Duration.ofSeconds(30), Duration.ofHours(1));
 
   private static final Git NO_GIT = new Git("", "", "main", "", "");
 

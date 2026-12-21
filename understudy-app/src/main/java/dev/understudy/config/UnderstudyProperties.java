@@ -233,6 +233,7 @@ public record UnderstudyProperties(
    *     decisions still allows, with 95% certainty. This is what makes a small sample insufficient
    * @param minRuleDecisions checked decisions each single rule needs before it may decide on its own
    * @param processCheckInterval how often Understudy checks whether another version of a graduated process was deployed
+   * @param processCheckTimeout how long that check may keep failing before a graduated challenger is paused
    * @param fourEyes whether critical steps need two people: whoever graduates a challenger may not deploy it or confirm
    *     a changed process, and whoever demoted it or reviewed its evidence since may not graduate it again
    * @param minShadowDecisions confident shadow predictions needed before graduation is allowed
@@ -250,7 +251,8 @@ public record UnderstudyProperties(
       @DecimalMin("0.5") @DecimalMax(value = "1.0", inclusive = false) @DefaultValue("0.95") double provenAgreement,
       @Min(1) @DefaultValue("20") int minRuleDecisions,
       @DefaultValue("false") boolean fourEyes,
-      @NotNull @DefaultValue("PT30S") Duration processCheckInterval) {}
+      @NotNull @DefaultValue("PT30S") Duration processCheckInterval,
+      @NotNull @DefaultValue("PT1H") Duration processCheckTimeout) {}
 
   public Optional<TaskPolicy> policy(TaskRef ref) {
     return tasks.stream().filter(policy -> policy.ref().equals(ref)).findFirst();

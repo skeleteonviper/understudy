@@ -74,7 +74,8 @@ understudy:
     proven-agreement: 0.95        # agreement that must be proven, not just measured (95% certainty)
     min-rule-decisions: 20        # checked decisions each rule needs before it may decide on its own
     process-check-interval: PT30S # how often a graduated task's process is checked for another deployed version
-    four-eyes: false              # true: whoever graduates a challenger may not deploy it
+    process-check-timeout: PT1H   # graduated tasks are paused when that check keeps failing for this long
+    four-eyes: false              # true: critical steps need two people, e.g. graduating and deploying
 
   # Tasks Understudy learns from. Only the listed variables are ever read or stored.
   tasks:

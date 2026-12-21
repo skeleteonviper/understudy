@@ -332,6 +332,27 @@ public class ChallengerService {
     challengers.approveProcess(challenger, process);
   }
 
+  /** The generated child process an operator confirmed; empty while only the stored proposal's is approved. */
+  public Optional<Map<String, String>> approvedChild(Challenger challenger) {
+    return challengers.approvedChild(challenger);
+  }
+
+  /** @param child null when only the one of the stored proposal is approved */
+  public void approveChild(Challenger challenger, Map<String, String> child) {
+    challengers.approveChild(challenger, child);
+  }
+
+  /** Its processes were just compared with the approved ones. */
+  public void processChecked(Challenger challenger) {
+    challengers.processChecked(challenger);
+  }
+
+  /** Since when nobody knows whether its processes changed: the last check, or its graduation when that is newer. */
+  public Instant processCheckedAt(Challenger challenger) {
+    return challengers.processCheckedAt(challenger).filter(checked -> checked.isAfter(challenger.statusChangedAt()))
+        .orElse(challenger.statusChangedAt());
+  }
+
   /** Sends every case to people until {@link #resume}, without touching the evidence or the graduation. */
   @Transactional
   public void pause(Challenger challenger, int processVersion, String reason) {
@@ -340,11 +361,18 @@ public class ChallengerService {
     }
   }
 
+  /**
+   * Ends the pause of the given challenger as the caller read it.
+   *
+   * @return false when it is not paused for that reason (any more)
+   */
   @Transactional
-  public void resume(Challenger challenger, String reason) {
-    if (challengers.resume(challenger, reason)) {
+  public boolean resume(Challenger challenger, String reason) {
+    boolean resumed = challengers.resume(challenger, reason);
+    if (resumed) {
       log.info("Challenger v{} of {} decides again: {}", challenger.version(), challenger.task(), reason);
     }
+    return resumed;
   }
 
   /** Whether the signed-in person brought the challenger into its present status, e.g. graduated it. */

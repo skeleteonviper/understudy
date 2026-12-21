@@ -223,7 +223,7 @@ class ChallengerServiceTest {
     ChallengerService strict = new ChallengerService(
         new ChallengerRepository(database.jdbc(), database.json()), predictions, observations,
         new UnderstudyProperties(plain.workers(), plain.tasks(), plain.learning(),
-            new Graduation(0.9, 0.95, 10, 0.05, 0.9, 10, 0.7, 1, true, Duration.ofSeconds(30)), plain.reader(), plain.git()),
+            new Graduation(0.9, 0.95, 10, 0.05, 0.9, 10, 0.7, 1, true, Duration.ofSeconds(30), Duration.ofHours(1)), plain.reader(), plain.git()),
         Fixtures.metrics(registry));
 
     assertThatThrownBy(() -> strict.review(TASK, 100, Review.CHALLENGER, "wrong"))

@@ -130,6 +130,17 @@ class RoutingServiceTest {
   }
 
   @Test
+  void sendsACaseToPeopleWhenTheResultIsNotWhatTheNamedRuleLearned() {
+    current(1, ChallengerStatus.GRADUATED);
+    when(random.nextDouble()).thenReturn(0.5);
+
+    assertHuman(1, Map.of("decision", "REVIEW", "confidence", 0.95, "rule", "R1"),
+        RouteCause.RESULT_CHANGED, "the result is not what rule R1 learned");
+    assertHuman(1, Map.of("decision", "APPROVE", "confidence", 0.99, "rule", "R1"),
+        RouteCause.RESULT_CHANGED, "the result is not what rule R1 learned");
+  }
+
+  @Test
   void sendsEveryCaseToPeopleWhenThePolicyIsAnotherOneThanItWasTrainedWith() {
     Challenger challenger = current(1, ChallengerStatus.GRADUATED);
     when(challengers.policyChanged(challenger)).thenReturn(true);

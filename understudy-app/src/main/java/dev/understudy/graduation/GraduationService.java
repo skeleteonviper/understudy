@@ -242,6 +242,7 @@ public class GraduationService {
     transactions.executeWithoutResult(status -> {
       challengers.markGraduated(challenger);
       challengers.approveProcess(challenger, ProcessModel.of(models.parentXml()).elements());
+      challengers.approveChild(challenger, null);
       proposals.save(task, challenger.version(), files);
     });
     log.info("Graduated challenger v{} of {}; review its proposal and deploy it", challenger.version(), task);
@@ -289,9 +290,38 @@ public class GraduationService {
     });
   }
 
+  /** The generated child process as a process of its own, to look it up in the cluster. */
+  static TaskRef child(TaskRef task) {
+    return task.inProcess(task.childProcessId());
+  }
+
+  /**
+   * How the deployed child process differs from the approved one; empty when it does not. The child decides which cases
+   * are automated and what is written, so an edited one is no less a change than an edited parent. The child of an
+   * earlier proposal is fine: the present one is just not deployed yet, and the route worker sends such cases to people.
+   */
+  Optional<String> childChange(Challenger challenger, ProcessDefinitionSource.Deployed child) {
+    ProcessModel deployed = ProcessModel.of(child.xml());
+    List<String> generated = proposals.everStored(challenger.task(), GraduationProposal.of(challenger).childProcessFile());
+    boolean approved = generated.stream().map(ProcessModel::of).anyMatch(deployed::equals)
+        || challengers.approvedChild(challenger).map(ProcessModel::new).filter(deployed::equals).isPresent();
+    if (approved || generated.isEmpty()) {
+      return Optional.empty();
+    }
+    ProcessModel expected = challengers.approvedChild(challenger).map(ProcessModel::new)
+        .orElseGet(() -> ProcessModel.of(generated.getLast()));
+    return Optional.of("%s differs from the approved one: %s"
+        .formatted(childVersion(challenger, child), String.join(", ", expected.changesTo(deployed))));
+  }
+
+  private static String childVersion(Challenger challenger, ProcessDefinitionSource.Deployed child) {
+    return "version %d of the generated process %s".formatted(child.version(), challenger.task().childProcessId());
+  }
+
   /**
    * An operator has checked a changed process and confirms that the graduated decision still fits it: the
-   * challenger decides again from the next case on.
+   * challenger decides again from the next case on. This covers the generated child process too, but only in the
+   * version the pause names, so nobody confirms a change they were not told about.
    *
    * @param processVersion the version the operator looked at
    * @throws NotFoundException when the task has no challenger
@@ -316,11 +346,26 @@ public class GraduationService {
       throw new ConflictException("Version %d of process '%s' does not use the graduated decision"
           .formatted(latest.version(), task.processId()), List.of("demote, graduate again and deploy"));
     }
+    ProcessDefinitionSource.Deployed child = definitions.latest(child(task), null);
+    boolean childChanged = childChange(challenger, child).isPresent();
+    if (childChanged && !challenger.pause().reason().startsWith(childVersion(challenger, child))) {
+      throw changedMeanwhile(challenger);
+    }
     ProcessModel confirmed = ProcessModel.of(latest.xml());
     transactions.executeWithoutResult(status -> {
       challengers.approveProcess(challenger, confirmed.elements());
-      challengers.resume(challenger, "process version %d confirmed".formatted(processVersion));
+      if (childChanged) {
+        challengers.approveChild(challenger, ProcessModel.of(child.xml()).elements());
+      }
+      if (!challengers.resume(challenger, "process version %d confirmed".formatted(processVersion))) {
+        throw changedMeanwhile(challenger);
+      }
     });
+  }
+
+  private static ConflictException changedMeanwhile(Challenger challenger) {
+    return new ConflictException("The processes of %s changed again; wait for the next check, reload and read why it is paused"
+        .formatted(challenger.task()));
   }
 
   /**

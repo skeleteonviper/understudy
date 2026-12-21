@@ -4,6 +4,7 @@ import dev.understudy.domain.TaskRef;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -69,6 +70,17 @@ public class GraduationFileRepository {
         .param("name", fileName)
         .query(String.class)
         .optional();
+  }
+
+  /** The contents a file had in every proposal of the task, oldest first. */
+  public List<String> everStored(TaskRef task, String fileName) {
+    return jdbc.sql("""
+            SELECT content FROM graduation_file WHERE task_ref = :task AND file_name = :name
+            ORDER BY challenger_version""")
+        .param("task", task.toString())
+        .param("name", fileName)
+        .query(String.class)
+        .list();
   }
 
   public boolean exists(TaskRef task, int challengerVersion) {

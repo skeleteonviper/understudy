@@ -158,29 +158,39 @@ public class ChallengerRepository {
    */
   public boolean pause(Challenger challenger, Pause pause) {
     String reason = truncate(pause.reason());
-    return changePause(challenger, pause.processVersion(), reason, "paused: " + reason);
+    int updated = jdbc.sql("""
+            UPDATE challenger SET paused_version = :version, paused_reason = :reason
+            WHERE id = :id AND status = 'GRADUATED' AND COALESCE(paused_reason, '') <> :reason""")
+        .param("version", pause.processVersion())
+        .param("reason", reason)
+        .param("id", challenger.id())
+        .update();
+    return updated == 1 && recordPauseChange(challenger, "paused: " + reason);
   }
 
-  /** Returns false when the challenger was not paused (any more). */
+  /**
+   * Ends the pause the caller saw, and only that one: when the process changed once more in the meantime, the
+   * challenger is paused for another reason now, which nobody has looked at.
+   *
+   * @return false when it was not paused (any more), or is paused for another reason
+   */
   public boolean resume(Challenger challenger, String reason) {
-    return changePause(challenger, null, null, "resumed: " + reason);
+    if (challenger.pause() == null) {
+      return false;
+    }
+    int updated = jdbc.sql("""
+            UPDATE challenger SET paused_version = NULL, paused_reason = NULL
+            WHERE id = :id AND status = 'GRADUATED' AND paused_reason = :seen""")
+        .param("seen", challenger.pause().reason())
+        .param("id", challenger.id())
+        .update();
+    return updated == 1 && recordPauseChange(challenger, "resumed: " + reason);
   }
 
   /** The history keeps a pause and its end as changes from GRADUATED to GRADUATED. */
-  private boolean changePause(Challenger challenger, Integer version, String reason, String history) {
-    int updated = jdbc.sql("""
-            UPDATE challenger SET paused_version = :version, paused_reason = :reason
-            WHERE id = :id AND status = 'GRADUATED' AND COALESCE(paused_reason, '') <> :previous""")
-        .param("version", version, Types.INTEGER)
-        .param("reason", reason, Types.VARCHAR)
-        .param("previous", reason == null ? "" : reason)
-        .param("id", challenger.id())
-        .update();
-    if (updated == 1) {
-      recordStatusChange(
-          challenger.id(), ChallengerStatus.GRADUATED, ChallengerStatus.GRADUATED, truncate(history), now());
-    }
-    return updated == 1;
+  private boolean recordPauseChange(Challenger challenger, String history) {
+    recordStatusChange(challenger.id(), ChallengerStatus.GRADUATED, ChallengerStatus.GRADUATED, truncate(history), now());
+    return true;
   }
 
   /** Longer reasons are cut: a long list of changes must never keep a challenger from being paused. */
@@ -190,18 +200,52 @@ public class ChallengerRepository {
 
   /** The process model its graduation was approved for: element id to content hash. */
   public Optional<Map<String, String>> approvedProcess(Challenger challenger) {
-    return jdbc.sql("SELECT approved_process FROM challenger WHERE id = :id AND approved_process IS NOT NULL")
+    return approvedModel(challenger, "approved_process");
+  }
+
+  public void approveProcess(Challenger challenger, Map<String, String> process) {
+    approveModel(challenger, "approved_process", process);
+  }
+
+  /** The generated child process an operator confirmed; empty while only the stored proposal's is approved. */
+  public Optional<Map<String, String>> approvedChild(Challenger challenger) {
+    return approvedModel(challenger, "approved_child");
+  }
+
+  /** @param child null when only the one of the stored proposal is approved */
+  public void approveChild(Challenger challenger, Map<String, String> child) {
+    approveModel(challenger, "approved_child", child);
+  }
+
+  /** @param column a constant of this class, never a value from outside */
+  private Optional<Map<String, String>> approvedModel(Challenger challenger, String column) {
+    return jdbc.sql("SELECT %1$s FROM challenger WHERE id = :id AND %1$s IS NOT NULL".formatted(column))
         .param("id", challenger.id())
         .query(String.class)
         .optional()
         .map(stored -> json.readValue(stored, new TypeReference<Map<String, String>>() {}));
   }
 
-  public void approveProcess(Challenger challenger, Map<String, String> process) {
-    jdbc.sql("UPDATE challenger SET approved_process = :process WHERE id = :id")
-        .param("process", json.writeValueAsString(process))
+  private void approveModel(Challenger challenger, String column, Map<String, String> model) {
+    jdbc.sql("UPDATE challenger SET %s = :model WHERE id = :id".formatted(column))
+        .param("model", model == null ? null : json.writeValueAsString(model), Types.VARCHAR)
         .param("id", challenger.id())
         .update();
+  }
+
+  public void processChecked(Challenger challenger) {
+    jdbc.sql("UPDATE challenger SET process_checked_at = :at WHERE id = :id")
+        .param("at", Timestamp.from(now()))
+        .param("id", challenger.id())
+        .update();
+  }
+
+  /** When any replica last compared its processes with the approved ones; empty before the first time. */
+  public Optional<Instant> processCheckedAt(Challenger challenger) {
+    return jdbc.sql("SELECT process_checked_at FROM challenger WHERE id = :id AND process_checked_at IS NOT NULL")
+        .param("id", challenger.id())
+        .query((row, index) -> row.getTimestamp("process_checked_at").toInstant())
+        .optional();
   }
 
   private void recordStatusChange(long challengerId, ChallengerStatus from, ChallengerStatus to, String reason, Instant at) {

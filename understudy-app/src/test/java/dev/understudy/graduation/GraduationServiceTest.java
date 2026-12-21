@@ -338,7 +338,7 @@ class GraduationServiceTest {
         challengers, proposals, definitions, graduator, new DmnExporter(), new GraduationReport(), client,
         new TransactionTemplate(database.transactions()),
         new UnderstudyProperties(defaults.workers(), defaults.tasks(), defaults.learning(),
-            new Graduation(0.9, 0.95, 10, 0.05, 0.9, 10, 0.7, 1, true, Duration.ofSeconds(30)), defaults.reader(), defaults.git()));
+            new Graduation(0.9, 0.95, 10, 0.05, 0.9, 10, 0.7, 1, true, Duration.ofSeconds(30), Duration.ofHours(1)), defaults.reader(), defaults.git()));
   }
 
   @Test
