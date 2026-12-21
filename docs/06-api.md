@@ -153,7 +153,8 @@ Response `200`:
     "processId": "claim-triage",
     "elementId": "triage-claim",
     "inputs": ["claimAmount", "claimType", "customerTier", "priorClaims", "policyAgeMonths"],
-    "outcome": "triageDecision"
+    "outcome": "triageDecision",
+    "outcomes": ["triageDecision"]
   },
   "minTrainingDecisions": 60,
   "thresholds": {

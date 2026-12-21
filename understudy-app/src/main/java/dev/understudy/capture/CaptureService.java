@@ -87,11 +87,11 @@ public class CaptureService {
   }
 
   private static Optional<String> outcome(TaskPolicy policy, TaskEvent event) {
-    Optional<String> outcome = Literal.of(event.variables().get(policy.outcome()));
+    Optional<String> outcome = Literal.of(policy.outcomes(), event.variables());
     if (outcome.isEmpty()) {
-      log.warn("User task {} of {} completed without a text, number or boolean '{}' variable; "
+      log.warn("User task {} of {} completed without a text, number or boolean in {}; "
               + "it is recorded without a decision and not used for learning",
-          event.userTaskKey(), event.task(), policy.outcome());
+          event.userTaskKey(), event.task(), policy.outcomes());
     }
     return outcome;
   }

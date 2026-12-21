@@ -200,6 +200,7 @@ People are the default. A case is routed `auto` only if all of these hold, check
 | The task has a current challenger | `no challenger` | `no_challenger` |
 | Its version equals the `understudy-challenger` header of the process | `process built from vN, current challenger is vM` | `stale_process` |
 | Its status is `GRADUATED` | `challenger vN is DEMOTED` (or `SHADOW`) | `not_graduated` |
+| Outcome variables unchanged since training | `the outcome variables changed since training` | `outcomes_changed` |
 | No unconfirmed change of the process | `process version 7 differs from the approved one: changed review-late` | `process_changed` |
 | It was trained with the policy's present `learn-from` date | `learn-from changed since training` | `learning_restarted` |
 | `understudyResult` is present | `no challenger result` | `no_result` |

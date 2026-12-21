@@ -25,8 +25,9 @@ Each entry opts one user task into learning. Understudy reads and stores only th
 | `process-id` | yes | BPMN process id of the process that contains the user task |
 | `element-id` | yes | Element id of the user task |
 | `inputs` | yes, at least one | Variables the person sees when deciding (the features) |
-| `outcome` | yes | Variable the person's decision is written to (the label). Must hold a string, number or boolean |
-| `people-only` | no | Decisions only a person may take, for example `[REJECT]`. Never automated, however certain |
+| `outcome` | this or `outcomes` | Variable the person's decision is written to (the label). Must hold a string, number or boolean |
+| `outcomes` | this or `outcome` | The variables, when the decision is written to several, for example `[decision, riskTier]`. See [several variables](#decisions-of-several-variables) |
+| `people-only` | no | Decisions only a person may take, for example `[REJECT]` or `[false]`. Never automated, however certain. With several outcome variables, a decision is reserved when any of them has such a value |
 | `limits` | no | Bounds for numeric inputs, for example `claimAmount: {min: 0, max: 5000}`. A case outside them always goes to a person |
 | `readings` | no | Inputs a language model reads from free text. See [free text](#free-text-understudyreader) |
 | `when-missing` | no | What a missing input counts as, for example `priorClaims: 0`. Without it, a case with a missing input always goes to a person |
@@ -54,6 +55,21 @@ understudy:
       inputs: [amount, reason, customerSegment, ordersLastYear]
       outcome: refundApproved
 ```
+
+### Decisions of several variables
+
+```yaml
+      outcomes: [decision, riskTier]
+      people-only: [REJECT]
+```
+
+The variables are learned, checked and automated together, as one decision:
+
+- The challenger agrees with a person only when **every** variable is the same. One different value counts as a disagreement.
+- The first variable is the main one and must be set. The others may be unset, for example no tier after a rejection. Understudy then sets them to `null`.
+- Name only variables with a limited set of values, such as a tier or a reason code. A free amount or a comment makes nearly every decision unique, so nothing would ever be proven. Leave such variables out only if the process works without them: an automated case does not set them.
+- Names must be plain (letters, digits, `_`). Lists and objects are not accepted as values.
+- After changing the variables, train a new challenger. A challenger trained for other variables stops deciding at once.
 
 Tips:
 

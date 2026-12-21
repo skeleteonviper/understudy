@@ -1,6 +1,7 @@
 package dev.understudy.graduation;
 
 import dev.understudy.domain.TaskRef;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -9,8 +10,8 @@ import java.util.Objects;
  *
  * @param task the user task being graduated
  * @param decisionId the DMN decision the generated child process calls
- * @param outcomeVariable the variable the person's decision is written to; the automated decision
- *     is written to the same variable, so the rest of the process cannot tell the two apart
+ * @param outcomeVariables the variables the person's decision is written to; the automated decision
+ *     is written to the same ones, so the rest of the process cannot tell the two apart
  * @param challengerVersion the challenger version the DMN was generated from, recorded as a task
  *     header so every routed case can be traced back to it
  * @param routeJobType the job type of Understudy's route worker
@@ -19,7 +20,7 @@ import java.util.Objects;
 public record GraduationSpec(
     TaskRef task,
     String decisionId,
-    String outcomeVariable,
+    List<String> outcomeVariables,
     int challengerVersion,
     String routeJobType,
     String readJobType) {
@@ -29,7 +30,11 @@ public record GraduationSpec(
   public GraduationSpec {
     Objects.requireNonNull(task, "task");
     requireText(decisionId, "decisionId");
-    requireText(outcomeVariable, "outcomeVariable");
+    outcomeVariables = List.copyOf(outcomeVariables);
+    if (outcomeVariables.isEmpty()) {
+      throw new IllegalArgumentException("outcomeVariables must not be empty");
+    }
+    outcomeVariables.forEach(name -> requireText(name, "outcomeVariable"));
     requireText(routeJobType, "routeJobType");
     if (challengerVersion < 1) {
       throw new IllegalArgumentException("challengerVersion must be positive, got " + challengerVersion);

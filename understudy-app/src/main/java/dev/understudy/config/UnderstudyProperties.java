@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -120,7 +121,7 @@ public record UnderstudyProperties(
    * works on an allow-list, so personal data stays out unless you name it.
    *
    * @param inputs what the person saw when deciding (the features)
-   * @param outcome the variable the person's decision is written to (the label)
+   * @param outcome the variable the person's decision is written to (the label); null when there are several
    * @param peopleOnly decisions only a person may take, e.g. a rejection; never automated, however certain
    * @param limits bounds for numeric inputs; a case outside them always goes to a person
    * @param whenMissing what a missing input counts as, by input name; without it a case with a missing input always
@@ -128,24 +129,41 @@ public record UnderstudyProperties(
    * @param tenantId the Camunda tenant of the process; each tenant needs its own policy
    * @param readings inputs a language model reads from free text, by input name
    * @param learnFrom learn only from tasks created at or after it, because older decisions followed other rules
+   * @param outcomes the variables the decision is written to, the main one first; set it instead of {@code outcome} when
+   *     there are several. They are learned, checked and automated together, as one decision
    */
   public record TaskPolicy(
       @NotBlank String processId,
       @NotBlank String elementId,
       @NotEmpty List<@NotBlank String> inputs,
-      @NotBlank String outcome,
+      String outcome,
       @DefaultValue List<@NotBlank String> peopleOnly,
       Map<@NotBlank String, @NotNull Range> limits,
       Map<@NotBlank String, @NotNull @Valid Reading> readings,
       Map<@NotBlank String, @NotNull Object> whenMissing,
       @DefaultValue(TaskRef.DEFAULT_TENANT) String tenantId,
-      Instant learnFrom) {
+      Instant learnFrom,
+      @NotEmpty(message = "must name at least one variable, or set outcome") List<@NotBlank String> outcomes) {
+
+    private static final Pattern PLAIN_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
 
     public TaskPolicy {
       learnFrom = learnFrom == null ? null : learnFrom.truncatedTo(ChronoUnit.MICROS); // as the database keeps it
       limits = limits == null ? Map.of() : Map.copyOf(limits);
       whenMissing = whenMissing == null ? Map.of() : Map.copyOf(whenMissing);
       readings = readings == null ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(readings));
+      boolean several = outcomes != null && !outcomes.isEmpty();
+      if (several && outcome != null) {
+        throw new IllegalArgumentException("Task %s sets both outcome and outcomes; use one of them".formatted(elementId));
+      }
+      if (several && outcomes.size() > 1) {
+        if (Set.copyOf(outcomes).size() < outcomes.size() || !outcomes.stream().allMatch(name -> PLAIN_NAME.matcher(name).matches())) {
+          throw new IllegalArgumentException(
+              "The outcomes of %s must be different variables with plain names (letters, digits, _)".formatted(elementId));
+        }
+      }
+      outcomes = several ? List.copyOf(outcomes) : outcome == null || outcome.isBlank() ? List.of() : List.of(outcome);
+      outcome = outcomes.size() == 1 ? outcomes.getFirst() : null;
       if (inputs != null && inputs.stream().anyMatch(readings::containsKey)) {
         throw new IllegalArgumentException("A reading of %s has the name of an input".formatted(elementId));
       }
@@ -227,7 +245,7 @@ public record UnderstudyProperties(
     tasks.forEach(policy -> {
       names.addAll(policy.features());
       policy.readings().values().forEach(reading -> names.add(reading.from()));
-      names.add(policy.outcome());
+      names.addAll(policy.outcomes());
     });
     return names.isEmpty() ? List.of(NO_VARIABLES) : List.copyOf(names);
   }

@@ -20,7 +20,7 @@ import java.util.regex.Pattern;
  * everything that shows rules to people or the engine: the DMN file and the graduation report.
  *
  * @param inputs the table's input columns
- * @param outputType FEEL type of the decision, or null when past decisions had mixed types
+ * @param outputType FEEL type of the decision, or null when past decisions had mixed types or several variables
  * @param rules one rule per tree leaf, mutually exclusive, in leaf order
  */
 public record DecisionRules(List<Input> inputs, String outputType, List<Rule> rules) {
@@ -71,7 +71,7 @@ public record DecisionRules(List<Input> inputs, String outputType, List<Rule> ru
 
   /**
    * @param tests one FEEL unary test per input, in input order ({@link #ANY} for no constraint)
-   * @param outcome the decision as a FEEL literal
+   * @param outcome the decision as a FEEL literal; a context when it has several variables
    */
   public record Rule(String id, List<String> tests, String outcome, double confidence, int support) {}
 

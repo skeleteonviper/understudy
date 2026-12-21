@@ -17,6 +17,8 @@ public enum RouteCause {
   READER_CHANGED(Route.HUMAN),
   /** The policy learns from another date on than the challenger did. */
   LEARNING_RESTARTED(Route.HUMAN),
+  /** The policy's decision is made of other variables than the challenger learned to set. */
+  OUTCOMES_CHANGED(Route.HUMAN),
   /** Another process model was deployed than the approved one, and nobody has confirmed it yet. */
   PROCESS_CHANGED(Route.HUMAN),
   /** The single rule has too little evidence, lost it, or takes a decision reserved for people. */

@@ -439,7 +439,7 @@ function policySection(detail) {
     h('dl', { class: 'facts' },
       fact('Inputs (allow-list)', detail.policy.inputs.join(', ')),
       detail.policy.learnFrom ? fact('Learns from', `tasks created since ${new Date(detail.policy.learnFrom).toLocaleString()}`) : null,
-      fact('Decision variable', detail.policy.outcome)));
+      fact(detail.policy.outcomes.length > 1 ? 'Decision variables' : 'Decision variable', detail.policy.outcomes.join(', '))));
 }
 
 // ---- actions ----------------------------------------------------------------------------------
@@ -729,13 +729,16 @@ function dateTime(iso) {
   return iso ? new Date(iso).toLocaleString() : '—';
 }
 
-/** Decisions are stored as JSON literals ("APPROVE", 2500, true); strings are shown without quotes. */
+/** Decisions are stored as JSON literals ("APPROVE", 2500, true); strings are shown without quotes, several variables by name. */
 function literal(text) {
   if (text === null || text === undefined) {
     return '—';
   }
   try {
     const value = JSON.parse(text);
+    if (value !== null && typeof value === 'object') {
+      return Object.entries(value).map(([name, part]) => `${name}: ${part ?? '—'}`).join(', ');
+    }
     return typeof value === 'string' ? value : text;
   } catch {
     return text;

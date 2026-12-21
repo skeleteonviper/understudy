@@ -127,7 +127,7 @@ For every case, the generated process evaluates the DMN, then asks Understudy's 
 1. the task's current challenger is the version the process was built from;
 2. that challenger is `GRADUATED`;
 3. the process around it is the approved one, or an operator confirmed the change;
-4. it was trained with the policy's present `learn-from` date;
+4. it was trained with the policy's present `learn-from` date and outcome variables;
 5. the DMN returned a decision (no guard rule matched: every input is present, of the expected type and within the familiar range);
 6. its confidence is at least `min-confidence`;
 7. the language model and questions behind its text inputs, if any, are the ones it was proven with;
@@ -218,7 +218,7 @@ A demoted challenger can be graduated again once it meets the readiness rules.
 
 - **Decision trees only.** The challenger is a CART decision tree. There is no LLM or AI Agent challenger yet ([roadmap](08-roadmap.md)).
 - **Scalar values only.** Inputs and the outcome must be strings, numbers or booleans. Lists and objects are ignored as inputs and not accepted as outcomes. An input whose values have mixed types is not used.
-- **One outcome variable.** The person's decision must be written to one variable. Tasks whose outcome is several variables, or a document, are not supported.
+- **Decisions with a limited set of values.** A decision may be written to [several variables](05-configuration.md#decisions-of-several-variables), but free amounts, comments and documents cannot be learned.
 - **Inputs as seen at creation.** Inputs are recorded when the task is created. Values the person changes on the form are not used as inputs.
 - **Predictions start with new tasks.** Tasks created before a challenger existed are never predicted or scored.
 - **Control characters.** A learned value that is a string with control characters cannot be written to DMN without changing its meaning. Exporting such a challenger is refused with HTTP 409, so it cannot graduate.

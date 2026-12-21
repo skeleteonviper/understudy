@@ -128,4 +128,12 @@ class RoutingServiceTest {
         .counter();
     return counter == null ? 0 : counter.count();
   }
+
+  @Test
+  void sendsEveryCaseToPeopleWhenTheDecisionIsMadeOfOtherVariablesThanItLearned() {
+    Challenger challenger = current(1, ChallengerStatus.GRADUATED);
+    when(challengers.outcomesChanged(challenger)).thenReturn(true);
+
+    assertHuman(1, CONFIDENT, RouteCause.OUTCOMES_CHANGED, "the outcome variables changed since training");
+  }
 }

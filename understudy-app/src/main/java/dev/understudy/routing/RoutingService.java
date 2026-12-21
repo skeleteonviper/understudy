@@ -103,6 +103,9 @@ public class RoutingService {
     if (challengers.learningRestarted(challenger)) {
       return new RouteDecision(RouteCause.LEARNING_RESTARTED, "learn-from changed since training", null);
     }
+    if (challengers.outcomesChanged(challenger)) {
+      return new RouteDecision(RouteCause.OUTCOMES_CHANGED, "the outcome variables changed since training", null);
+    }
     if (!(understudyResult instanceof Map<?, ?> result)) {
       return new RouteDecision(RouteCause.NO_RESULT, "no challenger result", null);
     }

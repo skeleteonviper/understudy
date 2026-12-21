@@ -1,5 +1,6 @@
 package dev.understudy.graduation;
 
+import java.util.List;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -215,7 +216,7 @@ class BpmnGraduatorTest {
       assertThat(models.childXml()).doesNotContain("understudy_reads").doesNotContain("understudy_flow_read");
 
       BpmnModelInstance reading = read(graduator.rewrite(fixture("claims-triage.bpmn"), new GraduationSpec(
-          TRIAGE, "understudy_claims__triage", "decision", 3, ROUTE_JOB_TYPE, "understudy-read")).childXml());
+          TRIAGE, "understudy_claims__triage", List.of("decision"), 3, ROUTE_JOB_TYPE, "understudy-read")).childXml());
       FlowNode start = reading.getModelElementById("understudy_start");
       FlowNode reads = (FlowNode) start.getSucceedingNodes().singleResult();
       assertThat(reads.getId()).isEqualTo("understudy_reads");
@@ -225,7 +226,7 @@ class BpmnGraduatorTest {
 
     @Test
     void escapesValuesWrittenIntoTheTemplate() {
-      GraduationSpec spec = new GraduationSpec(TRIAGE, "understudy_claims__triage", "decision", 3, "route<&>\"'", null);
+      GraduationSpec spec = new GraduationSpec(TRIAGE, "understudy_claims__triage", List.of("decision"), 3, "route<&>\"'", null);
       BpmnModelInstance escaped = read(graduator.rewrite(fixture("claims-triage.bpmn"), spec).childXml());
 
       assertThat(escaped.<ServiceTask>getModelElementById("understudy_routes")
@@ -333,7 +334,7 @@ class BpmnGraduatorTest {
   }
 
   private static GraduationSpec spec(TaskRef task) {
-    return new GraduationSpec(task, "understudy_" + task.slug(), "decision", 3, ROUTE_JOB_TYPE, null);
+    return new GraduationSpec(task, "understudy_" + task.slug(), List.of("decision"), 3, ROUTE_JOB_TYPE, null);
   }
 
   private static String fixture(String name) {
@@ -355,5 +356,19 @@ class BpmnGraduatorTest {
   private static Map<String, String> headers(FlowNode node) {
     return node.getSingleExtensionElement(ZeebeTaskHeaders.class).getHeaders().stream()
         .collect(Collectors.toMap(ZeebeHeader::getKey, ZeebeHeader::getValue));
+  }
+
+  @Test
+  void writesEveryVariableOfADecisionOfSeveral() {
+    GraduationSpec spec = new GraduationSpec(
+        TRIAGE, "understudy_claims__triage", List.of("decision", "tier"), 3, ROUTE_JOB_TYPE, null);
+
+    String child = graduator.rewrite(fixture("claims-triage.bpmn"), spec).childXml();
+
+    read(child);
+    assertThat(child)
+        .contains("<zeebe:script expression=\"=understudyResult.decision\" resultVariable=\"understudyApplied\"/>")
+        .contains("<zeebe:output source=\"=understudyApplied.decision\" target=\"decision\"/>")
+        .contains("<zeebe:output source=\"=understudyApplied.tier\" target=\"tier\"/>");
   }
 }

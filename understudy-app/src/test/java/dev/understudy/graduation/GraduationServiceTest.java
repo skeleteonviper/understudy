@@ -155,7 +155,7 @@ class GraduationServiceTest {
     order.verify(graduator).rewrite(eq(ORIGINAL_XML), spec.capture());
     order.verify(challengers).markGraduated(shadow);
     assertThat(spec.getValue()).isEqualTo(new GraduationSpec(
-        TASK, shadow.decisionId(), Fixtures.OUTCOME, 3, Fixtures.properties().workers().routeJobType(), null));
+        TASK, shadow.decisionId(), List.of(Fixtures.OUTCOME), 3, Fixtures.properties().workers().routeJobType(), null));
   }
 
   @Test

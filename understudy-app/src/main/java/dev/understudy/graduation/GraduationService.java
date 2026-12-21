@@ -234,7 +234,7 @@ public class GraduationService {
     files.put(proposal.childProcessFile(), models.childXml());
     files.put(proposal.processFile(), models.parentXml());
     files.put(proposal.reportFile(), report.render(
-        challenger, rules, challengers.liveStats(challenger), properties.graduation(), policy.outcome(), Instant.now()));
+        challenger, rules, challengers.liveStats(challenger), properties.graduation(), policy.outcomes(), Instant.now()));
 
     // The status change goes first: it locks the challenger's row, so of two concurrent graduations on
     // any nodes the second fails there and stores nothing.
@@ -266,7 +266,7 @@ public class GraduationService {
 
   private GraduationSpec spec(Challenger challenger, TaskPolicy policy) {
     return new GraduationSpec(
-        challenger.task(), challenger.decisionId(), policy.outcome(), challenger.version(),
+        challenger.task(), challenger.decisionId(), policy.outcomes(), challenger.version(),
         properties.workers().routeJobType(), policy.readings().isEmpty() ? null : properties.workers().readJobType());
   }
 

@@ -7,6 +7,7 @@ import java.math.BigInteger;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -65,5 +66,33 @@ class LiteralTest {
   })
   void feelTypeOfLiteral(String literal, String feelType) {
     assertThat(Literal.feelType(literal)).isEqualTo(feelType);
+  }
+
+  @Test
+  void aDecisionOfSeveralVariablesIsOneLiteralWhateverTheirOrder() {
+    Map<String, Object> decided = Map.of("tier", "B", "decision", "APPROVE", "days", 2.0);
+
+    assertThat(Literal.of(List.of("decision", "tier", "days"), decided))
+        .contains("{\"days\":2,\"decision\":\"APPROVE\",\"tier\":\"B\"}")
+        .isEqualTo(Literal.of(List.of("tier", "days", "decision"), decided));
+    assertThat(Literal.of(List.of("decision"), decided)).contains("\"APPROVE\"");
+  }
+
+  @Test
+  void onlyTheMainVariableMustBeSet() {
+    assertThat(Literal.of(List.of("decision", "tier"), Map.of("decision", "REJECT")))
+        .contains("{\"decision\":\"REJECT\",\"tier\":null}");
+    assertThat(Literal.of(List.of("decision", "tier"), Map.of("tier", "B"))).isEmpty();
+    assertThat(Literal.of(List.of("decision", "tier"), Map.of("decision", "REJECT", "tier", List.of("B")))).isEmpty();
+  }
+
+  @Test
+  void findsAValueInAnyVariableOfADecision() {
+    assertThat(Literal.holds("\"REJECT\"", "REJECT")).isTrue();
+    assertThat(Literal.holds("false", "false")).isTrue();
+    assertThat(Literal.holds("2500", "2500")).isTrue();
+    assertThat(Literal.holds("{\"decision\":\"REJECT\",\"tier\":null}", "REJECT")).isTrue();
+    assertThat(Literal.holds("{\"decision\":\"APPROVE\",\"tier\":null}", "REJECT")).isFalse();
+    assertThat(Literal.holds("{\"decision\":\"APPROVE\",\"tier\":null}", "null")).isFalse();
   }
 }

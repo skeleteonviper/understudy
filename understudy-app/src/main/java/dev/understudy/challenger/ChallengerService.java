@@ -23,7 +23,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -122,6 +121,7 @@ public class ChallengerService {
   private Learned learn(TaskRef task, TaskPolicy policy) {
     Learning learning = properties.learning();
     List<Example> examples = observations.decidedExamples(task, policy.learnFrom()).stream()
+        .filter(example -> hasOutcomesOf(policy, example.label()))
         .map(example -> new Example(DecisionTree.filled(example.features(), policy.whenMissing()), example.label()))
         .toList();
     if (examples.size() < learning.minTrainingDecisions()) {
@@ -197,6 +197,9 @@ public class ChallengerService {
     if (learningRestarted(challenger)) {
       blockers.add("learn-from changed since training; train a new challenger");
     }
+    if (outcomesChanged(challenger)) {
+      blockers.add("the outcome variables changed since training; train a new challenger");
+    }
     long unreviewed = predictions.unreviewed(challenger.id(), graduation.minConfidence());
     if (unreviewed > 0) {
       blockers.add("%d confident disagreements need a second person's review".formatted(unreviewed));
@@ -225,15 +228,12 @@ public class ChallengerService {
   public List<RuleEvidence> ruleEvidence(Challenger challenger) {
     Graduation graduation = properties.graduation();
     Map<String, long[]> counts = predictions.ruleCounts(challenger.id(), graduation.minConfidence());
-    Set<String> peopleOnly = properties.policy(challenger.task()).stream()
-        .flatMap(policy -> policy.peopleOnly().stream())
-        .flatMap(decision -> Literal.of(decision).stream())
-        .collect(Collectors.toSet());
+    List<String> peopleOnly = properties.policy(challenger.task()).map(TaskPolicy::peopleOnly).orElse(List.of());
     return challenger.tree().leaves().stream()
         .map(leaf -> {
           long[] checked = counts.getOrDefault(leaf.ruleId(), new long[2]);
           boolean automated = leaf.confidence() >= graduation.minConfidence()
-              && !peopleOnly.contains(leaf.label())
+              && peopleOnly.stream().noneMatch(decision -> Literal.holds(leaf.label(), decision))
               && checked[0] >= graduation.minRuleDecisions()
               && checked[1] >= graduation.agreementThreshold() * checked[0];
           return new RuleEvidence(leaf.ruleId(), checked[0], checked[1], automated);
@@ -275,6 +275,18 @@ public class ChallengerService {
    */
   public boolean learningRestarted(Challenger challenger) {
     return !Objects.equals(challenger.learnFrom(), learnFrom(challenger.task()));
+  }
+
+  /** Whether the policy's decision is made of other variables than the ones it learned to set. */
+  public boolean outcomesChanged(Challenger challenger) {
+    return properties.policy(challenger.task())
+        .filter(policy -> !challenger.tree().leaves().stream().allMatch(leaf -> hasOutcomesOf(policy, leaf.label())))
+        .isPresent();
+  }
+
+  private static boolean hasOutcomesOf(TaskPolicy policy, String decision) {
+    Set<String> names = policy.outcomes().size() == 1 ? Set.of() : Set.copyOf(policy.outcomes());
+    return Literal.names(decision).equals(names);
   }
 
   private Instant learnFrom(TaskRef task) {

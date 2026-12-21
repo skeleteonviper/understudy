@@ -232,7 +232,7 @@ class ChallengerServiceTest {
     UnderstudyProperties plain = Fixtures.properties();
     TaskPolicy policy = plain.tasks().getFirst();
     TaskPolicy since = new TaskPolicy(policy.processId(), policy.elementId(), policy.inputs(), policy.outcome(),
-        policy.peopleOnly(), policy.limits(), policy.readings(), policy.whenMissing(), policy.tenantId(), learnFrom);
+        policy.peopleOnly(), policy.limits(), policy.readings(), policy.whenMissing(), policy.tenantId(), learnFrom, null);
     return new ChallengerService(new ChallengerRepository(database.jdbc(), database.json()), predictions, observations,
         new UnderstudyProperties(plain.workers(), List.of(since), plain.learning(), plain.graduation(), plain.reader(),
             plain.git()), Fixtures.metrics(registry));
@@ -298,5 +298,66 @@ class ChallengerServiceTest {
       predictions.save(key, challenger.id(), Optional.of(new Verdict(APPROVE, 0.95, "R1")));
       predictions.score(key, humanDecision);
     }
+  }
+
+  @Test
+  void learnsSeveralVariablesAsOneDecisionAndNoticesWhenThePolicyNamesOthers() {
+    for (int i = 0; i < 40; i++) {
+      boolean small = i % 2 == 0;
+      decide(i, small ? 300 : 5000,
+          small ? "{\"tier\":\"A\",\"triageDecision\":\"APPROVE\"}" : "{\"tier\":null,\"triageDecision\":\"REJECT\"}");
+    }
+    ChallengerService several = service(List.of("REJECT"), "triageDecision", "tier");
+
+    Challenger trained = several.train(TASK);
+
+    assertThat(trained.tree().predict(Map.of("claimAmount", 300, "claimType", "GLASS")))
+        .get().extracting(Verdict::label).isEqualTo("{\"tier\":\"A\",\"triageDecision\":\"APPROVE\"}");
+    assertThat(several.outcomesChanged(trained)).isFalse();
+    assertThat(challengers.outcomesChanged(trained)).isTrue();
+    assertThat(challengers.readiness(trained).blockers())
+        .contains("the outcome variables changed since training; train a new challenger");
+    assertThatThrownBy(() -> challengers.train(TASK)).isInstanceOf(ConflictException.class).hasMessageContaining("has 0 decided");
+  }
+
+  @Test
+  void reservesADecisionForPeopleWhateverItsTypeAndWhicheverVariableHoldsIt() {
+    for (String[] decision : new String[][] {
+        {"false", "true"}, {"{\"approved\":false,\"tier\":null}", "{\"approved\":true,\"tier\":\"A\"}"}}) {
+      boolean several = decision[0].startsWith("{");
+      ChallengerService service = several ? service(List.of("false"), "approved", "tier") : service(List.of("false"), "approved");
+      long first = several ? 1000 : 0;
+      for (int i = 0; i < 40; i++) {
+        decide(first + i, i % 2 == 0 ? 300 : 5000, decision[i % 2]);
+      }
+      Challenger trained = service.train(TASK);
+      for (int i = 0; i < 40; i++) {
+        long key = first + 100 + i;
+        Verdict verdict = trained.tree().predict(Map.of("claimAmount", i % 2 == 0 ? 300 : 5000, "claimType", "GLASS")).orElseThrow();
+        predictions.save(key, trained.id(), Optional.of(new Verdict(verdict.label(), 0.95, verdict.ruleId())));
+        predictions.score(key, decision[i % 2]);
+      }
+      assertThat(trained.tree().leaves()).hasSize(2);
+      service.ruleEvidence(trained).forEach(rule -> {
+        String label = trained.tree().leaves().stream().filter(leaf -> leaf.ruleId().equals(rule.ruleId())).findFirst().orElseThrow().label();
+        assertThat(rule.automated()).isEqualTo(label.equals(decision[1]));
+      });
+    }
+  }
+
+  private ChallengerService service(List<String> peopleOnly, String... outcomes) {
+    UnderstudyProperties plain = Fixtures.properties();
+    TaskPolicy policy = plain.tasks().getFirst();
+    TaskPolicy changed = new TaskPolicy(policy.processId(), policy.elementId(), policy.inputs(), null, peopleOnly,
+        policy.limits(), policy.readings(), policy.whenMissing(), policy.tenantId(), null, List.of(outcomes));
+    return new ChallengerService(new ChallengerRepository(database.jdbc(), database.json()), predictions, observations,
+        new UnderstudyProperties(plain.workers(), List.of(changed), plain.learning(), plain.graduation(), plain.reader(),
+            plain.git()), Fixtures.metrics(registry));
+  }
+
+  private void decide(long key, int amount, String outcome) {
+    Map<String, Object> inputs = Map.of("claimAmount", amount, "claimType", "GLASS");
+    observations.decide(new TaskEvent(
+        Lifecycle.COMPLETING, TASK, key, 7L, "dana", inputs, Instant.ofEpochSecond(1_700_000_000L + key)), inputs, outcome);
   }
 }
