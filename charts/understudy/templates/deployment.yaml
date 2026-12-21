@@ -17,7 +17,7 @@ spec:
   template:
     metadata:
       annotations:
-        {{- /* Roll the pods when their settings change; env from a Secret or ConfigMap is only read at start. */}}
+        {{- /* Roll the pods when their settings change; env from a Secret is only read at start. */}}
         checksum/config: {{ $config | sha256sum }}
         {{- if not .Values.secrets.existingSecret }}
         checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
@@ -167,8 +167,8 @@ spec:
           emptyDir: {}
         {{- if $config }}
         - name: config
-          configMap:
-            name: {{ include "understudy.fullname" . }}
+          secret:
+            secretName: {{ include "understudy.fullname" . }}-config
         {{- end }}
         {{- with .Values.extraVolumes }}
         {{- toYaml . | nindent 8 }}

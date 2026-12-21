@@ -200,6 +200,16 @@ function renderAccount() {
   const role = isOperator() ? 'OPERATOR' : state.me.roles[0];
   document.getElementById('account').textContent =
     `Signed in as ${state.me.name}${role ? ` · ${ROLE_LABELS[role] ?? role}` : ''}`;
+  document.getElementById('sign-out').hidden = !csrfToken(); // mode "basic" has no session to end
+}
+
+async function signOut() {
+  try {
+    const response = await api('/logout', { method: 'POST' });
+    window.location.assign(response.headers.get('Location') ?? '/');
+  } catch (error) {
+    showError(error);
+  }
 }
 
 function renderTasks() {
@@ -305,6 +315,7 @@ function evidenceSection(detail) {
         live.confident > 0 && live.confidentAgreement >= thresholds.agreementThreshold),
       evidenceRow('Proven agreement (95% certainty)', percent(live.provenAgreement),
         `at least ${percent(thresholds.provenAgreement)}`, live.provenAgreement >= thresholds.provenAgreement),
+      evidenceRow('Different people behind those decisions', count(detail.deciders), '', null),
       evidenceRow('Agreement on all predictions', percent(live.agreement), '', null),
       evidenceRow('Expected automation rate', percent(expectedAutomation(detail)), 'only rules proven one by one', null),
       evidenceRow('Declined (missing or unexpected inputs)', `${count(live.abstained)} of ${count(live.scored)}`, '', null));
@@ -771,6 +782,7 @@ function select(id) {
   refresh();
 }
 
+document.getElementById('sign-out').addEventListener('click', signOut);
 window.addEventListener('hashchange', () => {
   const id = selectionFromHash();
   if (id && id !== state.selected) {

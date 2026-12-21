@@ -16,6 +16,8 @@ import java.util.List;
  * @param minTrainingDecisions decisions needed before the first challenger is trained
  * @param thresholds the graduation and drift thresholds the challenger must meet
  * @param rules the challenger's rules, exactly as they would be exported to DMN, or null without one
+ * @param deciders how many different people made the decisions its confident predictions were checked against; one
+ *     person who supplied all of the evidence stands out
  * @param disagreements recent disagreements, newest first
  */
 public record TaskDetail(
@@ -25,6 +27,7 @@ public record TaskDetail(
     UnderstudyProperties.Graduation thresholds,
     DecisionRules rules,
     List<RuleEvidence> ruleEvidence,
+    long deciders,
     List<Disagreement> disagreements) {
 
   public TaskDetail {

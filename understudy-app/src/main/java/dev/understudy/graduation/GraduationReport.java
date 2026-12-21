@@ -1,9 +1,12 @@
 package dev.understudy.graduation;
 
+import static dev.understudy.domain.Markdown.code;
+
 import dev.understudy.challenger.AgreementStats;
 import dev.understudy.challenger.Challenger;
 import dev.understudy.config.UnderstudyProperties;
 import dev.understudy.dmn.DecisionRules;
+import dev.understudy.domain.Markdown;
 import dev.understudy.domain.TaskRef;
 import dev.understudy.learning.Backtest;
 import java.time.Instant;
@@ -176,13 +179,6 @@ public class GraduationReport {
   }
 
   private static String codes(List<String> names) {
-    return names.stream().map(GraduationReport::code).collect(Collectors.joining(", "));
-  }
-
-  /** An inline code span that survives backticks and pipes inside FEEL expressions. */
-  private static String code(String text) {
-    String escaped = text.replace("|", "\\|");
-    String fence = escaped.contains("`") ? "`` " : "`";
-    return fence + escaped + new StringBuilder(fence).reverse();
+    return names.stream().map(Markdown::code).collect(Collectors.joining(", "));
   }
 }

@@ -81,7 +81,7 @@ It can also be set in the cluster's configuration file or through the API: see [
 
 ## Check that it works
 
-Start your process and complete the user task in Tasklist. Then open <http://localhost:8090/> and sign in with `understudy` / `understudy`; change that login for anything but a trial ([sign-in and roles](05-configuration.md#sign-in-and-roles-understudysecurity)). The task shows one recorded decision.
+Start your process and complete the user task in Tasklist. Then open <http://localhost:8090/> and sign in with `understudy` / `understudy`; that login works only on the machine Understudy runs on, so change it for anything but a trial ([sign-in and roles](05-configuration.md#sign-in-and-roles-understudysecurity)). The task shows one recorded decision.
 
 Nothing there? See [troubleshooting](03-getting-started.md#troubleshooting).
 

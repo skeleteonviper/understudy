@@ -94,19 +94,40 @@ public class ObservationRepository {
   }
 
   /**
-   * Past decisions with inputs and outcome, oldest first: the training data for a challenger.
+   * The newest past decisions with inputs and outcome, oldest first: the training data for a challenger.
    *
    * @param from only tasks created at or after it count, or null for all
+   * @param limit how many at most, so a task with millions of decisions still fits in memory
    */
-  public List<Example> decidedExamples(TaskRef task, Instant from) {
+  public List<Example> decidedExamples(TaskRef task, Instant from, int limit) {
     return jdbc.sql("""
             SELECT inputs, outcome FROM observation
             WHERE task_ref = :task AND status = 'DECIDED' AND inputs IS NOT NULL AND outcome IS NOT NULL AND created_at >= :from
-            ORDER BY closed_at, user_task_key""")
+            ORDER BY closed_at DESC, user_task_key DESC LIMIT :limit""")
         .param("task", task.toString())
+        .param("limit", limit)
         .param("from", Timestamp.from(from == null ? Instant.EPOCH : from))
         .query((row, index) -> new Example(json.readValue(row.getString("inputs"), INPUTS), row.getString("outcome")))
-        .list();
+        .list()
+        .reversed();
+  }
+
+  /**
+   * Forgets the inputs and the person of tasks closed before the given time. The rows, their decisions and their times
+   * stay, so volumes and handling times do not change, and so does everything a challenger that is not retired was
+   * checked against, because its evidence must stay complete.
+   *
+   * @return how many tasks were blanked
+   */
+  public int forgetClosedBefore(Instant cutoff) {
+    return jdbc.sql("""
+            UPDATE observation SET inputs = NULL, decided_by = NULL
+            WHERE status <> 'OPEN' AND closed_at < :cutoff AND (inputs IS NOT NULL OR decided_by IS NOT NULL)
+              AND NOT EXISTS (
+                SELECT 1 FROM prediction p JOIN challenger c ON c.id = p.challenger_id
+                WHERE p.user_task_key = observation.user_task_key AND c.status <> 'RETIRED')""")
+        .param("cutoff", Timestamp.from(cutoff))
+        .update();
   }
 
   public long countDecided(TaskRef task, Instant from) {

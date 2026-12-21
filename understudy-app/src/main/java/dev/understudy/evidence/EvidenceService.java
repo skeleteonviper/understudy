@@ -5,16 +5,25 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import dev.understudy.challenger.Challenger;
 import dev.understudy.challenger.ChallengerService;
 import dev.understudy.config.UnderstudyProperties;
+import dev.understudy.domain.BusyException;
+import dev.understudy.domain.ConflictException;
 import dev.understudy.domain.NotFoundException;
 import dev.understudy.domain.TaskRef;
 import dev.understudy.graduation.GraduationProposal;
 import dev.understudy.graduation.GraduationService;
 import dev.understudy.graduation.GraduationService.Download;
+import java.io.BufferedOutputStream;
+import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.Semaphore;
 import java.util.function.Consumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -29,9 +38,10 @@ import tools.jackson.databind.json.JsonMapper;
  * team can file: the report it was graduated with, its rules, its backtest, every prediction with
  * the person's decision, every disagreement, the routing audit trail and its status history.
  *
- * <p>Rows are machine-readable JSON Lines, written straight to the response while they are read, in
- * one read-only, repeatable-read transaction: the files describe a single moment, even while
- * people keep deciding tasks, and a large pack never has to fit in memory.
+ * <p>Rows are machine-readable JSON Lines, written to a temporary file while they are read, in one
+ * read-only, repeatable-read transaction: the files describe a single moment, even while people keep
+ * deciding tasks, and a large pack never has to fit in memory. The file is sent after the transaction:
+ * a client that reads slowly must never hold a database connection that capture and routing need.
  */
 @Service
 public class EvidenceService {
@@ -43,6 +53,13 @@ public class EvidenceService {
   static final String ROUTING = "routing.jsonl";
   static final String STATUS_HISTORY = "status-history.jsonl";
 
+  /** Exports a replica prepares and sends at once: each takes a database connection, then disk space. */
+  static final int MAX_PARALLEL = 2;
+
+  /** Larger packs are refused, so that an export cannot fill the disk. */
+  private static final long MAX_BYTES = 1L << 30;
+
+  private final Semaphore exports = new Semaphore(MAX_PARALLEL);
   private final ChallengerService challengers;
   private final GraduationService graduation;
   private final EvidenceRepository evidence;
@@ -92,15 +109,93 @@ public class EvidenceService {
     return new EvidencePack(task, version);
   }
 
-  /** Writes the pack as a zip archive. The stream is finished, not closed. */
-  public void write(EvidencePack pack, OutputStream out) throws IOException {
-    ZipOutputStream zip = new ZipOutputStream(out, UTF_8);
-    try {
-      snapshot.executeWithoutResult(status -> writeEntries(pack, zip));
-    } catch (UncheckedIOException e) {
-      throw e.getCause();
+  /** A finished pack in a temporary file; closing it deletes the file and lets the next export start. */
+  public final class Export implements AutoCloseable {
+
+    private final Path file;
+
+    private Export(Path file) {
+      this.file = file;
     }
-    zip.finish();
+
+    public long size() throws IOException {
+      return Files.size(file);
+    }
+
+    public void sendTo(OutputStream out) throws IOException {
+      Files.copy(file, out);
+    }
+
+    @Override
+    public void close() throws IOException {
+      try {
+        Files.deleteIfExists(file);
+      } finally {
+        exports.release();
+      }
+    }
+  }
+
+  /**
+   * Writes the pack as a zip archive to a temporary file.
+   *
+   * @throws BusyException when other exports are still being prepared or downloaded
+   * @throws ConflictException when the pack is too large
+   */
+  public Export export(EvidencePack pack) throws IOException {
+    if (!exports.tryAcquire()) {
+      throw new BusyException("%d evidence packs are being downloaded already; try again in a minute".formatted(MAX_PARALLEL));
+    }
+    Export export = null;
+    try {
+      export = new Export(Files.createTempFile("understudy-evidence-", ".zip"));
+      try (ZipOutputStream zip = new ZipOutputStream(
+          new LimitedOutputStream(new BufferedOutputStream(Files.newOutputStream(export.file)), pack), UTF_8)) {
+        snapshot.executeWithoutResult(status -> writeEntries(pack, zip));
+      }
+      return export;
+    } catch (IOException | RuntimeException e) {
+      if (export == null) {
+        exports.release();
+      } else {
+        export.close();
+      }
+      if (e instanceof UncheckedIOException unchecked) {
+        throw unchecked.getCause();
+      }
+      throw e;
+    }
+  }
+
+  private static final class LimitedOutputStream extends FilterOutputStream {
+
+    private final EvidencePack pack;
+    private long written;
+
+    LimitedOutputStream(OutputStream out, EvidencePack pack) {
+      super(out);
+      this.pack = pack;
+    }
+
+    @Override
+    public void write(int b) throws IOException {
+      count(1);
+      out.write(b);
+    }
+
+    @Override
+    public void write(byte[] bytes, int offset, int length) throws IOException {
+      count(length);
+      out.write(bytes, offset, length);
+    }
+
+    private void count(int length) {
+      written += length;
+      if (written > MAX_BYTES) {
+        throw new ConflictException("The evidence pack of %s v%d is larger than %d MB; export it from the database"
+            .formatted(pack.task(), pack.challengerVersion(), MAX_BYTES >> 20));
+      }
+    }
   }
 
   private void writeEntries(EvidencePack pack, ZipOutputStream zip) {
@@ -112,6 +207,11 @@ public class EvidenceService {
         challenger, decision.fileName(), report.isPresent(), properties.graduation(), Instant.now()).getBytes(UTF_8));
     report.ifPresent(markdown -> entry(zip, folder + GraduationProposal.REPORT_FILE, markdown.getBytes(UTF_8)));
     entry(zip, folder + decision.fileName(), decision.content());
+    List<Map<String, String>> earlier = graduation.earlierProposals(challenger);
+    for (int i = 0; i < earlier.size(); i++) {
+      String proposal = folder + "earlier-proposals/" + (i + 1) + "/";
+      earlier.get(i).forEach((name, content) -> entry(zip, proposal + name, content.getBytes(UTF_8)));
+    }
     entry(zip, folder + BACKTEST, json.writeValueAsBytes(challenger.backtest()));
     lines(zip, folder + PREDICTIONS, sink -> evidence.predictions(challenger.id(), false, sink));
     lines(zip, folder + DISAGREEMENTS, sink -> evidence.predictions(challenger.id(), true, sink));

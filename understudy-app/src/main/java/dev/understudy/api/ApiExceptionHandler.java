@@ -1,5 +1,6 @@
 package dev.understudy.api;
 
+import dev.understudy.domain.BusyException;
 import dev.understudy.domain.ConflictException;
 import dev.understudy.domain.NotFoundException;
 import io.camunda.client.api.command.ClientException;
@@ -42,6 +43,12 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     ProblemDetail problem = problem(HttpStatus.CONFLICT, "Not possible right now", e.getMessage());
     problem.setProperty(REASONS, e.reasons());
     return problem;
+  }
+
+  @ExceptionHandler(BusyException.class)
+  ResponseEntity<ProblemDetail> busy(BusyException e) {
+    return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).header(HttpHeaders.RETRY_AFTER, "60")
+        .body(problem(HttpStatus.TOO_MANY_REQUESTS, "Busy", e.getMessage()));
   }
 
   /** Raised by the security filter chain with a reason written for people (wrong role, CSRF, cross-site). */

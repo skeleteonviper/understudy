@@ -15,6 +15,7 @@ public record TaskRef(String processId, String elementId, String tenantId) {
   public static final String DEFAULT_TENANT = "<default>";
 
   private static final char SEPARATOR = ':';
+  private static final String CHILD_PROCESS_PREFIX = "understudy_process_";
 
   public TaskRef {
     requireText(processId, "processId");
@@ -55,6 +56,11 @@ public record TaskRef(String processId, String elementId, String tenantId) {
    */
   public String slug() {
     return (processId + "__" + elementId).replaceAll("[^A-Za-z0-9_]", "_");
+  }
+
+  /** The BPMN process id of the child process Understudy generates for this task. */
+  public String childProcessId() {
+    return CHILD_PROCESS_PREFIX + slug();
   }
 
   @Override

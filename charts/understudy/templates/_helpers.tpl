@@ -53,7 +53,7 @@ app.kubernetes.io/part-of: understudy
 
 {{/*
 The extra application.yaml: .Values.config, with .Values.tasks as understudy.tasks when given.
-Empty when there is nothing to add, so no ConfigMap is rendered.
+Empty when there is nothing to add, so no Secret for it is rendered.
 */}}
 {{- define "understudy.config" -}}
 {{- $config := deepCopy .Values.config }}

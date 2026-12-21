@@ -95,7 +95,7 @@ class RoutingServiceTest {
     Challenger graduated = Fixtures.challenger(1, ChallengerStatus.GRADUATED);
     when(challengers.current(TASK)).thenReturn(Optional.of(new Challenger(
         1, TASK, 1, graduated.status(), null, graduated.tree(), graduated.backtest(), null, graduated.createdAt(),
-        graduated.statusChangedAt(), null, new Challenger.Pause(4, "process version 4 differs"))));
+        graduated.statusChangedAt(), null, new Challenger.Pause(4, "process version 4 differs"), null)));
     assertHuman(1, CONFIDENT, RouteCause.PROCESS_CHANGED, "process version 4 differs");
 
     Challenger outdated = current(1, ChallengerStatus.GRADUATED);
@@ -127,6 +127,26 @@ class RoutingServiceTest {
         .tags("process", "claim-triage", "element", "triage-claim", "route", route, "cause", cause)
         .counter();
     return counter == null ? 0 : counter.count();
+  }
+
+  @Test
+  void sendsACaseToPeopleWhenTheResultIsNotWhatTheNamedRuleLearned() {
+    current(1, ChallengerStatus.GRADUATED);
+    when(random.nextDouble()).thenReturn(0.5);
+
+    assertHuman(1, Map.of("decision", "REVIEW", "confidence", 0.95, "rule", "R1"),
+        RouteCause.RESULT_CHANGED, "the result is not what rule R1 learned");
+    assertHuman(1, Map.of("decision", "APPROVE", "confidence", 0.99, "rule", "R1"),
+        RouteCause.RESULT_CHANGED, "the result is not what rule R1 learned");
+  }
+
+  @Test
+  void sendsEveryCaseToPeopleWhenThePolicyIsAnotherOneThanItWasTrainedWith() {
+    Challenger challenger = current(1, ChallengerStatus.GRADUATED);
+    when(challengers.policyChanged(challenger)).thenReturn(true);
+
+    assertHuman(1, CONFIDENT, RouteCause.POLICY_CHANGED,
+        "the policy's inputs, limits or when-missing changed since training");
   }
 
   @Test

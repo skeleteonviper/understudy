@@ -9,11 +9,12 @@ What the chart creates:
 | Deployment (2 replicas by default) | always |
 | Service (ClusterIP, port 8090) | always |
 | Secret with the passwords | unless `secrets.existingSecret` is set |
-| ConfigMap with an extra `application.yaml` | when `tasks` or `config` is set |
+| Secret `<name>-config` with an extra `application.yaml` | when `tasks` or `config` is set |
 | ServiceAccount (no API token mounted) | `serviceAccount.create` (default) |
 | PodDisruptionBudget (`minAvailable: 1`) | `podDisruptionBudget.enabled` (default) |
 | Ingress | `ingress.enabled` |
 | HorizontalPodAutoscaler (CPU) | `autoscaling.enabled` |
+| NetworkPolicy | `networkPolicy.enabled` |
 
 Every replica shares one PostgreSQL database. No shared volume is needed. The root file system is read-only; each pod gets one `emptyDir` for `/tmp`. With Understudy's sign-in mode `oidc`, turn on sticky sessions at your ingress: dashboard sessions live in the replica.
 
@@ -117,7 +118,7 @@ Settings added in later Understudy versions (for example login with an identity 
 | `database.username` | `understudy` | Database user |
 | `database.password` | `""` | Database password; required unless `secrets.existingSecret` is set |
 | `auth.username` | `understudy` | User of Understudy's API and dashboard |
-| `auth.password` | `""` | Its password; required unless `secrets.existingSecret` is set |
+| `auth.password` | `""` | Its password, not the default `understudy`, with which the pods would only answer themselves; required unless `secrets.existingSecret` is set |
 | `camunda.mode` | `self-managed` | `self-managed` or `saas` |
 | `camunda.restAddress` | `http://camunda-zeebe-gateway:8080` | Orchestration Cluster REST API |
 | `camunda.grpcAddress` | `http://camunda-zeebe-gateway:26500` | Orchestration Cluster gRPC |
@@ -137,7 +138,7 @@ Settings added in later Understudy versions (for example login with an identity 
 | `secrets.keys.camundaPassword` | `camunda-password` | Key of the Camunda basic auth password |
 | `secrets.keys.camundaClientSecret` | `camunda-client-secret` | Key of the Camunda OIDC client secret |
 | `tasks` | `[]` | `understudy.tasks`; empty keeps the image's default |
-| `config` | `{}` | Extra `application.yaml` content |
+| `config` | `{}` | Extra `application.yaml` content, stored in a Secret |
 | `extraEnv` | `[]` | Extra container environment variables |
 | `extraEnvFrom` | `[]` | Extra `envFrom` sources |
 | `extraVolumes`, `extraVolumeMounts` | `[]` | Extra volumes, for example a CA bundle |
@@ -157,6 +158,9 @@ Settings added in later Understudy versions (for example login with an identity 
 | `ingress.annotations` | `{}` | Ingress annotations |
 | `ingress.hosts` | `understudy.example.com`, `/` | Hosts and paths |
 | `ingress.tls` | `[]` | TLS sections |
+| `networkPolicy.enabled` | `false` | Create a NetworkPolicy that opens only the HTTP port. It needs a network plugin that enforces policies |
+| `networkPolicy.from` | `[]` | Peers that may call that port, for example the ingress controller and Prometheus; empty allows everybody |
+| `networkPolicy.egress` | `[]` | Egress rules; empty leaves outgoing traffic open. List DNS, PostgreSQL, Camunda and whatever else you use |
 | `resources` | requests 250m CPU, 512Mi; limit 1Gi | The JVM sizes its heap to 75% of the memory limit |
 | `startupProbe` | `/actuator/health/liveness`, up to 3 minutes | Startup probe |
 | `livenessProbe` | `/actuator/health/liveness` | Liveness probe |
@@ -178,5 +182,7 @@ Settings added in later Understudy versions (for example login with an identity 
 The probes use Spring Boot's liveness and readiness groups, which the chart switches on with `MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED`. Both are public (no login). Readiness does not depend on Camunda: a replica that cannot reach the cluster keeps serving the dashboard and retries its job workers, and the cluster simply hands the jobs to another replica.
 
 ## Upgrading
+
+**From 0.4:** the settings from `tasks` and `config` moved from a ConfigMap to a Secret; Helm replaces one with the other.
 
 Configuration changes in `tasks`, `config` or the chart-created Secret roll the pods automatically (checksum annotations). With `secrets.existingSecret`, restart the Deployment yourself after changing the Secret: `kubectl rollout restart deployment/understudy`.

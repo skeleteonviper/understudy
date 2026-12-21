@@ -34,10 +34,10 @@ class GraduationReportTest {
       240);
   private final Challenger challenger = new Challenger(
       7, new TaskRef("claims", "triage"), 3, ChallengerStatus.SHADOW, null, tree,
-      new Backtest(240, 60, 0.92, 0.7, 0.965), null, GENERATED_AT, GENERATED_AT, null, null);
+      new Backtest(240, 60, 0.92, 0.7, 0.965), null, GENERATED_AT, GENERATED_AT, null, null, null);
   private final AgreementStats live = new AgreementStats(120, 4, 110, 80, 78);
   private final UnderstudyProperties.Graduation thresholds =
-      new UnderstudyProperties.Graduation(0.9, 0.95, 50, 0.05, 0.9, 30, 0.9, 20, false, Duration.ofSeconds(30));
+      new UnderstudyProperties.Graduation(0.9, 0.95, 50, 0.05, 0.9, 30, 0.9, 20, false, Duration.ofSeconds(30), Duration.ofHours(1));
 
   private final String report = new GraduationReport()
       .render(challenger, DecisionRules.from(tree), live, thresholds, List.of("decision"), GENERATED_AT);

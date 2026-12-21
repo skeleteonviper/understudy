@@ -3,6 +3,7 @@ package dev.understudy.challenger;
 import dev.understudy.capture.ObservationRepository;
 import dev.understudy.config.UnderstudyProperties;
 import dev.understudy.config.UnderstudyProperties.TaskPolicy;
+import dev.understudy.domain.BusyException;
 import dev.understudy.domain.ConflictException;
 import dev.understudy.domain.TaskRef;
 import org.slf4j.Logger;
@@ -45,7 +46,7 @@ public class TrainingScheduler {
             && challengers.trainFirst(task).isEmpty()) {
           log.debug("The first challenger of {} was trained by another replica", task);
         }
-      } catch (ConflictException notTrainable) {
+      } catch (ConflictException | BusyException notTrainable) {
         log.warn("Could not train the first challenger of {}: {}", task, notTrainable.getMessage());
       } catch (RuntimeException e) {
         log.error("Automatic training of {} failed", task, e);

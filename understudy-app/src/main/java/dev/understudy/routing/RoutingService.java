@@ -8,6 +8,7 @@ import dev.understudy.challenger.Challenger;
 import dev.understudy.challenger.ChallengerService;
 import dev.understudy.challenger.ChallengerStatus;
 import dev.understudy.config.UnderstudyProperties;
+import dev.understudy.domain.Literal;
 import dev.understudy.domain.TaskRef;
 import dev.understudy.metrics.UnderstudyMetrics;
 import java.time.Instant;
@@ -31,6 +32,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class RoutingService {
 
   private static final Logger log = LoggerFactory.getLogger(RoutingService.class);
+
+  /** The generated decision table holds confidences with four decimals. */
+  private static final double CONFIDENCE_ROUNDING = 0.0001;
 
   private final ChallengerService challengers;
   private final RoutingRepository routings;
@@ -83,6 +87,17 @@ public class RoutingService {
     return routings.counts(task);
   }
 
+  /**
+   * Whether the process holds exactly what the rule it names decides. The process applies its own result, not the stored
+   * rule, so a changed decision table could otherwise automate anything under the name of a proven rule.
+   */
+  private static boolean isLearned(Challenger challenger, Map<?, ?> result, double confidence) {
+    return challenger.tree().leaves().stream()
+        .filter(leaf -> leaf.ruleId().equals(result.get(OUTPUT_RULE)))
+        .anyMatch(leaf -> Literal.isSame(leaf.label(), result.get(OUTPUT_DECISION))
+            && Math.abs(leaf.confidence() - confidence) < CONFIDENCE_ROUNDING);
+  }
+
   private RouteDecision decide(TaskRef task, int challengerVersion, Object understudyResult) {
     Optional<Challenger> current = challengers.current(task);
     if (current.isEmpty()) {
@@ -106,6 +121,10 @@ public class RoutingService {
     if (challengers.outcomesChanged(challenger)) {
       return new RouteDecision(RouteCause.OUTCOMES_CHANGED, "the outcome variables changed since training", null);
     }
+    if (challengers.policyChanged(challenger)) {
+      return new RouteDecision(RouteCause.POLICY_CHANGED,
+          "the policy's inputs, limits or when-missing changed since training", null);
+    }
     if (!(understudyResult instanceof Map<?, ?> result)) {
       return new RouteDecision(RouteCause.NO_RESULT, "no challenger result", null);
     }
@@ -124,6 +143,10 @@ public class RoutingService {
         .noneMatch(rule -> rule.automated() && rule.ruleId().equals(result.get(OUTPUT_RULE)))) {
       return new RouteDecision(RouteCause.RULE_NOT_ALLOWED,
           "rule %s may not decide on its own".formatted(result.get(OUTPUT_RULE)), confidence);
+    }
+    if (!isLearned(challenger, result, confidence)) {
+      return new RouteDecision(RouteCause.RESULT_CHANGED,
+          "the result is not what rule %s learned".formatted(result.get(OUTPUT_RULE)), confidence);
     }
     if (random.nextDouble() < properties.graduation().humanSampleRate()) {
       return new RouteDecision(RouteCause.AUDIT_SAMPLE, "audit sample", confidence);

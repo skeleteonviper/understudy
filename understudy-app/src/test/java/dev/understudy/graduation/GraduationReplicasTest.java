@@ -68,7 +68,7 @@ class GraduationReplicasTest {
   /** A shadow challenger with ten confident shadow predictions people agreed with: ready to graduate. */
   private Challenger provenChallenger() {
     Challenger shadow = new ChallengerRepository(database.jdbc(), database.json())
-        .insert(TASK, 1, Fixtures.tree(), new Backtest(40, 10, 1, 1, 1), null, null, "trained")
+        .insert(TASK, 1, Fixtures.tree(), new Backtest(40, 10, 1, 1, 1), null, null, null, "trained")
         .orElseThrow();
     PredictionRepository predictions = new PredictionRepository(database.jdbc(), database.json());
     for (long key = 1; key <= Fixtures.GRADUATION.minShadowDecisions(); key++) {

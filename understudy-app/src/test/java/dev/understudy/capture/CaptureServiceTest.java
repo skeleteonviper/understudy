@@ -65,6 +65,15 @@ class CaptureServiceTest {
   }
 
   @Test
+  void aCompletedTaskWithoutPolicyDoesNotSayWhoDecided() {
+    TaskRef other = new TaskRef("onboarding", "review-documents");
+    capture.record(new TaskEvent(Lifecycle.COMPLETING, other, KEY, 7L, "dana", VARIABLES, Instant.EPOCH));
+
+    verify(observations).decide(
+        new TaskEvent(Lifecycle.COMPLETING, other, KEY, 7L, null, VARIABLES, Instant.EPOCH), Map.of(), null);
+  }
+
+  @Test
   void aCompletedTaskRecordsTheDecisionAsLiteralAndScoresTheShadowPrediction() {
     TaskEvent event = event(Lifecycle.COMPLETING, TASK, VARIABLES);
 

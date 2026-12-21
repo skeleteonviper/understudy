@@ -24,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -157,7 +158,7 @@ public class GraduationService {
           .formatted(challenger.version(), task, challenger.status()));
     }
     if (properties.graduation().fourEyes()
-        && challengers.statusChangedBy(challenger).filter(CurrentUser.name()::equals).isPresent()) {
+        && challengers.statusChangedByCurrentUser(challenger)) {
       throw new ConflictException("%s graduated challenger v%d of %s; another person must deploy it"
           .formatted(CurrentUser.name(), challenger.version(), task));
     }
@@ -190,8 +191,9 @@ public class GraduationService {
                     "process", process.getBpmnProcessId(), process.getVersion(), process.getProcessDefinitionKey())))
         .toList();
     approveForOtherTasks(task, ProcessModel.of(latest.xml()), ProcessModel.of(proposedXml));
-    log.info("Deployed graduation of {} (challenger v{}) as deployment {}: {}",
-        task, challenger.version(), event.getKey(), resources);
+    log.info("{} deployed the graduation of {} (challenger v{}) as deployment {}: {}",
+        CurrentUser.name(), task, challenger.version(), event.getKey(), resources);
+    challengers.recordEvent(challenger, "deployed as deployment " + event.getKey());
     return new Deployment(event.getKey(), resources);
   }
 
@@ -219,6 +221,13 @@ public class GraduationService {
     return proposals.file(challenger.task(), challenger.version(), GraduationProposal.REPORT_FILE);
   }
 
+  /** The proposals of a challenger that a later one took the place of, oldest first, each as file name to content. */
+  public List<Map<String, String>> earlierProposals(Challenger challenger) {
+    int latest = proposals.latestRevision(challenger.task(), challenger.version());
+    return IntStream.range(1, latest)
+        .mapToObj(revision -> proposals.load(challenger.task(), challenger.version(), revision)).toList();
+  }
+
   private GraduationProposal graduate(Challenger challenger, TaskPolicy policy) {
     TaskRef task = challenger.task();
     GraduationSpec spec = spec(challenger, policy);
@@ -241,6 +250,7 @@ public class GraduationService {
     transactions.executeWithoutResult(status -> {
       challengers.markGraduated(challenger);
       challengers.approveProcess(challenger, ProcessModel.of(models.parentXml()).elements());
+      challengers.approveChild(challenger, null);
       proposals.save(task, challenger.version(), files);
     });
     log.info("Graduated challenger v{} of {}; review its proposal and deploy it", challenger.version(), task);
@@ -254,6 +264,12 @@ public class GraduationService {
    * the process of today, so that is the one approved now.
    */
   private GraduationProposal regraduate(Challenger challenger) {
+    if (properties.graduation().fourEyes()
+        && (challengers.statusChangedByCurrentUser(challenger) || challengers.reviewedByCurrentUser(challenger))) {
+      throw new ConflictException(("%s demoted challenger v%d of %s or reviewed its evidence since; another person must "
+          + "graduate it again, because its processes are deployed and it decides at once")
+          .formatted(CurrentUser.name(), challenger.version(), challenger.task()));
+    }
     ProcessModel today = ProcessModel.of(definitions.latestXml(challenger.task()));
     transactions.executeWithoutResult(status -> {
       challengers.markGraduated(challenger);
@@ -282,9 +298,38 @@ public class GraduationService {
     });
   }
 
+  /** The generated child process as a process of its own, to look it up in the cluster. */
+  static TaskRef child(TaskRef task) {
+    return task.inProcess(task.childProcessId());
+  }
+
+  /**
+   * How the deployed child process differs from the approved one; empty when it does not. The child decides which cases
+   * are automated and what is written, so an edited one is no less a change than an edited parent. The child of an
+   * earlier proposal is fine: the present one is just not deployed yet, and the route worker sends such cases to people.
+   */
+  Optional<String> childChange(Challenger challenger, ProcessDefinitionSource.Deployed child) {
+    ProcessModel deployed = ProcessModel.of(child.xml());
+    List<String> generated = proposals.everStored(challenger.task(), GraduationProposal.of(challenger).childProcessFile());
+    boolean approved = generated.stream().map(ProcessModel::of).anyMatch(deployed::equals)
+        || challengers.approvedChild(challenger).map(ProcessModel::new).filter(deployed::equals).isPresent();
+    if (approved || generated.isEmpty()) {
+      return Optional.empty();
+    }
+    ProcessModel expected = challengers.approvedChild(challenger).map(ProcessModel::new)
+        .orElseGet(() -> ProcessModel.of(generated.getLast()));
+    return Optional.of("%s differs from the approved one: %s"
+        .formatted(childVersion(challenger, child), String.join(", ", expected.changesTo(deployed))));
+  }
+
+  private static String childVersion(Challenger challenger, ProcessDefinitionSource.Deployed child) {
+    return "version %d of the generated process %s".formatted(child.version(), challenger.task().childProcessId());
+  }
+
   /**
    * An operator has checked a changed process and confirms that the graduated decision still fits it: the
-   * challenger decides again from the next case on.
+   * challenger decides again from the next case on. This covers the generated child process too, but only in the
+   * version the pause names, so nobody confirms a change they were not told about.
    *
    * @param processVersion the version the operator looked at
    * @throws NotFoundException when the task has no challenger
@@ -296,6 +341,10 @@ public class GraduationService {
     if (challenger.pause() == null) {
       throw new ConflictException("Challenger v%d of %s is not paused".formatted(challenger.version(), task));
     }
+    if (properties.graduation().fourEyes() && challengers.statusChangedByCurrentUser(challenger)) {
+      throw new ConflictException("%s graduated challenger v%d of %s; another person must confirm the changed process"
+          .formatted(CurrentUser.name(), challenger.version(), task));
+    }
     ProcessDefinitionSource.Deployed latest = definitions.latest(task, null);
     if (latest.version() != processVersion) {
       throw new ConflictException("The latest version of process '%s' is %d, not %d; check that one"
@@ -305,11 +354,26 @@ public class GraduationService {
       throw new ConflictException("Version %d of process '%s' does not use the graduated decision"
           .formatted(latest.version(), task.processId()), List.of("demote, graduate again and deploy"));
     }
+    ProcessDefinitionSource.Deployed child = definitions.latest(child(task), null);
+    boolean childChanged = childChange(challenger, child).isPresent();
+    if (childChanged && !challenger.pause().reason().startsWith(childVersion(challenger, child))) {
+      throw changedMeanwhile(challenger);
+    }
     ProcessModel confirmed = ProcessModel.of(latest.xml());
     transactions.executeWithoutResult(status -> {
       challengers.approveProcess(challenger, confirmed.elements());
-      challengers.resume(challenger, "process version %d confirmed".formatted(processVersion));
+      if (childChanged) {
+        challengers.approveChild(challenger, ProcessModel.of(child.xml()).elements());
+      }
+      if (!challengers.resume(challenger, "process version %d confirmed".formatted(processVersion))) {
+        throw changedMeanwhile(challenger);
+      }
     });
+  }
+
+  private static ConflictException changedMeanwhile(Challenger challenger) {
+    return new ConflictException("The processes of %s changed again; wait for the next check, reload and read why it is paused"
+        .formatted(challenger.task()));
   }
 
   /**
@@ -354,6 +418,10 @@ public class GraduationService {
           "Challenger v%d of %s cannot be exported as DMN".formatted(challenger.version(), challenger.task()),
           List.of(inexpressible.getMessage()));
     }
+  }
+
+  void recordPullRequest(Challenger challenger, String url) {
+    challengers.recordEvent(challenger, "opened as pull request " + url);
   }
 
   Challenger current(TaskRef task) {

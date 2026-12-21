@@ -125,7 +125,7 @@ public class TaskController {
   @PostMapping("/{task}/demotion")
   public ChallengerView demote(@PathVariable String task, @Valid @RequestBody DemotionRequest request) {
     TaskRef ref = TaskRef.parse(task);
-    ChallengerView demoted = ChallengerView.of(challengers.demote(ref, request.reason().strip()));
+    ChallengerView demoted = ChallengerView.of(challengers.demote(ref, oneLine(request.reason())));
     metrics.demoted(ref, Demotion.MANUAL);
     return demoted;
   }
@@ -141,7 +141,12 @@ public class TaskController {
   @PostMapping("/{task}/disagreements/{userTaskKey}/review")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void review(@PathVariable String task, @PathVariable long userTaskKey, @Valid @RequestBody ReviewRequest request) {
-    challengers.review(TaskRef.parse(task), userTaskKey, request.right(), request.note().strip());
+    challengers.review(TaskRef.parse(task), userTaskKey, request.right(), oneLine(request.note()));
+  }
+
+  /** Reasons and notes end up in the log and in the audit trail, where a line break could pass for an entry of its own. */
+  private static String oneLine(String text) {
+    return text.replaceAll("[\\p{Cc}\\p{Zl}\\p{Zp}]+", " ").strip();
   }
 
   private static ResponseEntity<byte[]> attachment(Download download, MediaType type) {

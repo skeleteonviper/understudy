@@ -13,6 +13,11 @@ public record Range(Double min, Double max) {
     return (min == null || value >= min) && (max == null || value <= max);
   }
 
+  /** Whether the other range allows every value this one does. */
+  public boolean isWithin(Range other) {
+    return (other.min == null || min != null && min >= other.min) && (other.max == null || max != null && max <= other.max);
+  }
+
   /** The values both ranges allow. */
   public Range and(Range other) {
     return new Range(

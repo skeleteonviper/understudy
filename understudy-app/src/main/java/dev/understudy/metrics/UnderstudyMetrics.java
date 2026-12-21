@@ -43,6 +43,11 @@ public class UnderstudyMetrics {
   static final String GRADUATIONS = "understudy.graduations";
   static final String DEPLOYMENTS = "understudy.deployments";
   static final String DEMOTIONS = "understudy.demotions";
+  static final String PROCESS_CHECK_FAILURES = "understudy.process.check.failures";
+  static final String FOREIGN_JOBS = "understudy.foreign.jobs";
+
+  /** The kind of a job that names a task whose generated process it does not come from. */
+  public enum ForeignJob { CAPTURE, ROUTE, READ }
 
   /** Who pulled a graduated challenger back. */
   public enum Demotion {
@@ -65,7 +70,11 @@ public class UnderstudyMetrics {
     for (Lifecycle event : Lifecycle.values()) {
       captureFailures(name(event));
     }
+    for (ForeignJob kind : ForeignJob.values()) {
+      foreignJobs(kind);
+    }
     for (TaskPolicy policy : properties.tasks()) {
+      processCheckFailures(policy.ref());
       for (Demotion trigger : Demotion.values()) {
         demotions(policy.ref(), trigger);
       }
@@ -126,6 +135,24 @@ public class UnderstudyMetrics {
 
   public void demoted(TaskRef task, Demotion trigger) {
     demotions(task, trigger).increment();
+  }
+
+  /** A process that was not generated for it claimed to be a task: a copy, or an attempt to feed its evidence. */
+  public void foreignJob(ForeignJob kind) {
+    foreignJobs(kind).increment();
+  }
+
+  /** The cluster could not be asked whether the process of a graduated task changed. */
+  public void processCheckFailed(TaskRef task) {
+    processCheckFailures(task).increment();
+  }
+
+  private Counter processCheckFailures(TaskRef task) {
+    return counter(PROCESS_CHECK_FAILURES, "Failed checks whether the process of a graduated task changed", task(task));
+  }
+
+  private Counter foreignJobs(ForeignJob kind) {
+    return counter(FOREIGN_JOBS, "Jobs naming a task whose generated process they do not come from", Tags.of("job", name(kind)));
   }
 
   private Counter captureFailures(String event) {

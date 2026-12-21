@@ -1,12 +1,14 @@
 package dev.understudy.domain;
 
 import java.math.BigDecimal;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -20,7 +22,9 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public final class Literal {
 
-  private static final JsonMapper JSON = JsonMapper.builder().build();
+  /** Decimals are read exactly, so 12345678.5 is never compared as a rounded or differently written number. */
+  private static final JsonMapper JSON =
+      JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build();
 
   private Literal() {}
 
@@ -71,8 +75,40 @@ public final class Literal {
   public static boolean holds(String literal, String text) {
     JsonNode decision = JSON.readTree(literal);
     return decision.isObject()
-        ? decision.valueStream().anyMatch(value -> !value.isNull() && value.asString().equals(text))
-        : decision.asString().equals(text);
+        ? decision.valueStream().anyMatch(value -> isWrittenAs(value, text))
+        : isWrittenAs(decision, text);
+  }
+
+  private static boolean isWrittenAs(JsonNode value, String text) {
+    if (value.isNumber()) {
+      try {
+        return value.decimalValue().compareTo(new BigDecimal(text.strip())) == 0;
+      } catch (NumberFormatException notANumber) {
+        return false;
+      }
+    }
+    return !value.isNull() && value.asString().equals(text);
+  }
+
+  /**
+   * Whether a value a process holds is this decision. What counts is the meaning, not the notation: 2 is 2.0, the order
+   * of an object's variables does not matter, and a variable that is null is the same as one that is absent.
+   */
+  public static boolean isSame(String literal, Object value) {
+    return isSame(JSON.readTree(literal), JSON.valueToTree(value));
+  }
+
+  private static boolean isSame(JsonNode expected, JsonNode actual) {
+    if (expected.isObject() && actual.isObject()) {
+      Set<String> names = new HashSet<>(expected.propertyNames());
+      names.addAll(actual.propertyNames());
+      return names.stream().allMatch(name -> isSame(expected.path(name), actual.path(name)));
+    }
+    if (expected.isNumber() && actual.isNumber()) {
+      return expected.decimalValue().compareTo(actual.decimalValue()) == 0;
+    }
+    boolean unset = expected.isNull() || expected.isMissingNode();
+    return unset ? actual.isNull() || actual.isMissingNode() : expected.equals(actual);
   }
 
   /** The FEEL/DMN type of a literal, or null for a decision of several variables, whose column needs no type. */

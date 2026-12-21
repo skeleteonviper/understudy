@@ -25,6 +25,10 @@ public record TaskEvent(
     variables = Map.copyOf(variables);
   }
 
+  TaskEvent withoutActor() {
+    return new TaskEvent(lifecycle, task, userTaskKey, processInstanceKey, null, variables, occurredAt);
+  }
+
   /** The listener events Understudy subscribes to. */
   public enum Lifecycle {
     CREATING,

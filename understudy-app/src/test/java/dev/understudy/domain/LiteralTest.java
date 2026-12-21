@@ -94,5 +94,24 @@ class LiteralTest {
     assertThat(Literal.holds("{\"decision\":\"REJECT\",\"tier\":null}", "REJECT")).isTrue();
     assertThat(Literal.holds("{\"decision\":\"APPROVE\",\"tier\":null}", "REJECT")).isFalse();
     assertThat(Literal.holds("{\"decision\":\"APPROVE\",\"tier\":null}", "null")).isFalse();
+    assertThat(Literal.holds("2", "2.0")).isTrue();
+    assertThat(Literal.holds("12345678.5", "12345678.5")).isTrue();
+    assertThat(Literal.holds("2", "two")).isFalse();
+  }
+
+  @Test
+  void aProcessValueIsTheSameDecisionWhateverItsNotation() {
+    assertThat(Literal.isSame("\"APPROVE\"", "APPROVE")).isTrue();
+    assertThat(Literal.isSame("\"APPROVE\"", "REJECT")).isFalse();
+    assertThat(Literal.isSame("2", 2.0)).isTrue();
+    assertThat(Literal.isSame("2", "2")).isFalse();
+    assertThat(Literal.isSame("true", true)).isTrue();
+
+    String several = "{\"days\":2,\"decision\":\"APPROVE\",\"tier\":null}";
+    assertThat(Literal.isSame(several, Map.of("decision", "APPROVE", "days", 2.0))).isTrue();
+    assertThat(Literal.isSame(several, Map.of("decision", "APPROVE", "days", 3))).isFalse();
+    assertThat(Literal.isSame(several, Map.of("decision", "APPROVE", "days", 2, "tier", "A"))).isFalse();
+    assertThat(Literal.isSame(several, Map.of("decision", "APPROVE", "days", 2, "refund", 900))).isFalse();
+    assertThat(Literal.isSame(several, "APPROVE")).isFalse();
   }
 }

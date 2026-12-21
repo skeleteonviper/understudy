@@ -207,11 +207,11 @@ class TaskControllerTest {
   }
 
   @Test
-  void demotionStoresTheTrimmedReason() throws Exception {
+  void demotionStoresTheReasonOnOneLine() throws Exception {
     when(challengers.demote(TASK, "wrong on glass claims")).thenReturn(Fixtures.challenger(1, ChallengerStatus.DEMOTED));
 
     authorized(post(TASK_PATH + "/demotion").contentType(MediaType.APPLICATION_JSON)
-            .content("{\"reason\": \"  wrong on glass claims \"}"))
+            .content("{\"reason\": \"  wrong\\r\\non glass claims \"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status").value("DEMOTED"));
     verify(challengers).demote(TASK, "wrong on glass claims");

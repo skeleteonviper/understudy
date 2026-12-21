@@ -9,12 +9,14 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import dev.understudy.capture.TaskEvent.Lifecycle;
 import dev.understudy.domain.ProcessContract;
+import dev.understudy.domain.TaskRef;
 import dev.understudy.support.Fixtures;
 import io.camunda.client.api.CamundaFuture;
 import io.camunda.client.api.command.ClientException;
@@ -101,6 +103,7 @@ class CaptureJobHandlerTest {
   @Test
   void theTaskHeaderOfAGeneratedFallbackTaskTakesPrecedence() {
     when(job.getElementId()).thenReturn("triage-claim-human");
+    when(job.getBpmnProcessId()).thenReturn(TASK.childProcessId());
     when(job.getCustomHeaders()).thenReturn(Map.of(ProcessContract.HEADER_TASK, TASK.toString()));
 
     handler.handle(client, job);
@@ -122,14 +125,18 @@ class CaptureJobHandlerTest {
   }
 
   @Test
-  void failsOpenOnAnInvalidTaskHeader() {
+  void aProcessThatOnlyClaimsToBeAnotherTaskIsRecordedAsItself() {
+    when(job.getBpmnProcessId()).thenReturn("copied-process");
+    when(job.getCustomHeaders()).thenReturn(Map.of(ProcessContract.HEADER_TASK, TASK.toString()));
+    handler.handle(client, job);
     when(job.getCustomHeaders()).thenReturn(Map.of(ProcessContract.HEADER_TASK, "no-separator"));
-
     handler.handle(client, job);
 
-    verifyNoInteractions(capture);
-    assertThat(registry.get("understudy.capture.failures").tags("event", "completing").counter().count()).isEqualTo(1);
-    assertCompletedWithoutVariables();
+    ArgumentCaptor<TaskEvent> event = ArgumentCaptor.forClass(TaskEvent.class);
+    verify(capture, times(2)).record(event.capture());
+    assertThat(event.getAllValues()).extracting(TaskEvent::task)
+        .containsOnly(new TaskRef("copied-process", TASK.elementId()));
+    assertThat(registry.get("understudy.foreign.jobs").tag("job", "capture").counter().count()).isEqualTo(2);
   }
 
   @Test

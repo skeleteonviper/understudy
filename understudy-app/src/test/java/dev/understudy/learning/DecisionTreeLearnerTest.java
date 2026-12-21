@@ -6,6 +6,7 @@ import static dev.understudy.learning.SyntheticData.integer;
 import static dev.understudy.learning.SyntheticData.number;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
 import dev.understudy.learning.DecisionTree.Node;
@@ -241,5 +242,19 @@ class DecisionTreeLearnerTest {
     assertThatIllegalArgumentException()
         .isThrownBy(() -> new DecisionTreeLearner(1, 5).fit(examples, List.of("amount"), Map.of("typo", new Range(0.0, 1.0))))
         .withMessageContaining("'typo' has a limit");
+  }
+
+  @Test
+  void ignoresAnInputThatIsNoCategoryAndRefusesDecisionsThatAreNone() {
+    List<Example> examples = new ArrayList<>();
+    for (int i = 0; i < 10_000; i++) {
+      examples.add(new Example(Map.of("amount", i, "customer", "customer-" + i), i < 5000 ? "\"APPROVE\"" : "\"REVIEW\""));
+    }
+    DecisionTree tree = new DecisionTreeLearner(3, 5).fit(examples, List.of("customer", "amount"));
+    assertThat(tree.features()).containsOnlyKeys("amount");
+
+    List<Example> numbers = examples.stream().map(example -> new Example(example.features(), "" + example.features().get("amount"))).toList();
+    assertThatThrownBy(() -> new DecisionTreeLearner(3, 5).fit(numbers, List.of("amount")))
+        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("10000 different decisions");
   }
 }

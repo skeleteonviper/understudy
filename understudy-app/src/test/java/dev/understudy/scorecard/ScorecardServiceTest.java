@@ -156,7 +156,7 @@ class ScorecardServiceTest {
   void demotedShowsWhy() {
     Instant now = Instant.now();
     Challenger demoted = new Challenger(1, TASK, 1, ChallengerStatus.DEMOTED, "drift: agreement fell to 80.0%",
-        Fixtures.tree(), Fixtures.challenger(1, ChallengerStatus.DEMOTED).backtest(), null, now, now, null, null);
+        Fixtures.tree(), Fixtures.challenger(1, ChallengerStatus.DEMOTED).backtest(), null, now, now, null, null, null);
     when(challengers.current(TASK)).thenReturn(Optional.of(demoted));
     when(challengers.readiness(demoted)).thenReturn(Readiness.of(List.of()));
     when(challengers.liveStats(demoted)).thenReturn(AgreementStats.NONE);

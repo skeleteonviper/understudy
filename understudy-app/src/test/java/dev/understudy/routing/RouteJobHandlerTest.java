@@ -1,6 +1,7 @@
 package dev.understudy.routing;
 
 import static dev.understudy.support.Fixtures.TASK;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -8,10 +9,12 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import dev.understudy.domain.ProcessContract;
+import dev.understudy.support.Fixtures;
 import io.camunda.client.api.CamundaFuture;
 import io.camunda.client.api.command.CompleteJobCommandStep1;
 import io.camunda.client.api.response.ActivatedJob;
 import io.camunda.client.api.worker.JobClient;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,7 +24,8 @@ class RouteJobHandlerTest {
   private static final Map<String, Object> RESULT = Map.of("decision", "APPROVE", "confidence", 0.95, "rule", "R1");
 
   private final RoutingService routing = mock(RoutingService.class);
-  private final RouteJobHandler handler = new RouteJobHandler(routing);
+  private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+  private final RouteJobHandler handler = new RouteJobHandler(routing, Fixtures.metrics(registry));
   private final JobClient client = mock(JobClient.class);
   private final ActivatedJob job = mock(ActivatedJob.class);
 
@@ -29,7 +33,7 @@ class RouteJobHandlerTest {
   void routeJob() {
     when(job.getProcessInstanceKey()).thenReturn(7L);
     when(job.getElementId()).thenReturn("understudy-route");
-    when(job.getBpmnProcessId()).thenReturn(TASK.processId());
+    when(job.getBpmnProcessId()).thenReturn(TASK.childProcessId());
     when(job.getVariablesAsMap()).thenReturn(Map.of(ProcessContract.VARIABLE_RESULT, RESULT));
   }
 
@@ -59,6 +63,18 @@ class RouteJobHandlerTest {
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("invalid 'understudy-challenger' header 'latest'");
 
+    verifyNoInteractions(routing, client);
+  }
+
+  @Test
+  void refusesToRouteForAProcessThatWasNotGeneratedForTheTask() {
+    headers(Map.of(ProcessContract.HEADER_TASK, TASK.toString(), ProcessContract.HEADER_CHALLENGER_VERSION, "3"));
+    when(job.getBpmnProcessId()).thenReturn("copied-process");
+
+    assertThatThrownBy(() -> handler.handle(client, job))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("only process 'understudy_process_claim_triage__triage_claim' decides for it");
+    assertThat(registry.get("understudy.foreign.jobs").tag("job", "route").counter().count()).isEqualTo(1);
     verifyNoInteractions(routing, client);
   }
 

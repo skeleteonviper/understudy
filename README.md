@@ -97,7 +97,7 @@ Prerequisites: Java 21, Maven 3.9, Docker (Docker Desktop on Windows and macOS).
 
 7. Run the demo once more. Confident claims are now decided by the DMN; the rest still reach the simulated team.
 
-The default credentials `understudy` / `understudy` (an operator) are for local trials only. Set `UNDERSTUDY_USER` and `UNDERSTUDY_PASSWORD` for anything else, add read-only viewers, or sign in through your identity provider: see [sign-in and roles](docs/05-configuration.md#sign-in-and-roles-understudysecurity).
+The default credentials `understudy` / `understudy` (an operator) are for local trials only: with them, only your own machine can reach Understudy. Set `UNDERSTUDY_USER` and `UNDERSTUDY_PASSWORD` for anything else, add read-only viewers, or sign in through your identity provider: see [sign-in and roles](docs/05-configuration.md#sign-in-and-roles-understudysecurity).
 
 Want to see it on real data? Two complete examples:
 
@@ -172,6 +172,7 @@ understudy/
 | [13 Home loans](docs/13-home-loans.md) | A complete bank process on real lending decisions, and what happened |
 | [14 Run a pilot](docs/14-pilot.md) | How to try Understudy on one of your own tasks |
 | [15 Connect your Camunda](docs/15-connect-your-camunda.md) | The five steps of the setup video, as text to copy |
+| [16 Security review](docs/16-security-review.md) | What an AI reviewer checked and found, and what was done about it |
 | [Helm chart](charts/understudy/README.md) | Installing on Kubernetes next to the Camunda 8 Helm chart, all values |
 | [Marketplace listing](docs/marketplace-listing.md) | Camunda Marketplace listing text (submission pending) |
 | [Contributing](CONTRIBUTING.md) | Build, tests, code standards, pull requests |

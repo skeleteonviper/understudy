@@ -60,7 +60,7 @@ class TextReadingServiceTest {
         Map.of("injury", FeatureType.STRING),
         new Node.Split("injury", new Condition.EqualTo("\"YES\""),
             new Node.Leaf("R1", APPROVE, 40, 0.95), new Node.Leaf("R2", Fixtures.REVIEW, 40, 0.95)), 80);
-    challenger = stored.insert(TASK, 1, tree, new Backtest(40, 10, 1, 1, 1), properties.readerOf(TASK), null, "trained")
+    challenger = stored.insert(TASK, 1, tree, new Backtest(40, 10, 1, 1, 1), properties.readerOf(TASK), null, null, "trained")
         .orElseThrow();
   }
 
@@ -94,7 +94,7 @@ class TextReadingServiceTest {
     reading.readPending();
 
     assertThat(challengers.liveStats(challenger)).isEqualTo(new AgreementStats(1, 0, 1, 1, 1));
-    assertThat(observations.decidedExamples(TASK, null)).singleElement()
+    assertThat(observations.decidedExamples(TASK, null, 10)).singleElement()
         .satisfies(example -> assertThat(example.features()).containsEntry("injury", "YES"));
   }
 

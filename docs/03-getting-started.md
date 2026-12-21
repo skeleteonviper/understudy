@@ -105,7 +105,7 @@ Expected:
 {"status":"UP"}
 ```
 
-The default login for the dashboard and API is `understudy` / `understudy`. That is fine for this local trial only. To set your own, start Understudy with environment variables:
+The default login for the dashboard and API is `understudy` / `understudy`. That is fine for this local trial only: as long as you use it, nobody but this machine can reach Understudy, and the log says so. To set your own, start Understudy with environment variables:
 
 Windows (PowerShell):
 

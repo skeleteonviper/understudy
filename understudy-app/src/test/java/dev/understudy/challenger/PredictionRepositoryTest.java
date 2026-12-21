@@ -25,7 +25,7 @@ class PredictionRepositoryTest {
   private final PredictionRepository predictions = new PredictionRepository(database.jdbc(), database.json());
   private final ObservationRepository observations = new ObservationRepository(database.jdbc(), database.json());
   private final long challengerId = new ChallengerRepository(database.jdbc(), database.json())
-      .insert(TASK, 1, Fixtures.tree(), new Backtest(40, 10, 1, 1, 1), null, null, "trained")
+      .insert(TASK, 1, Fixtures.tree(), new Backtest(40, 10, 1, 1, 1), null, null, null, "trained")
       .orElseThrow()
       .id();
 
@@ -91,7 +91,7 @@ class PredictionRepositoryTest {
     predictions.score(4, APPROVE);
 
     // the window of two holds tasks 4 and 2: task 3 is not confident, task 1 is older
-    assertThat(predictions.recentConfidentStats(challengerId, 0.9, 2)).isEqualTo(new AgreementStats(2, 0, 2, 2, 2));
+    assertThat(predictions.recentConfidentStats(challengerId, 0.9, 2, Instant.EPOCH)).isEqualTo(new AgreementStats(2, 0, 2, 2, 2));
   }
 
   @Test
@@ -111,6 +111,29 @@ class PredictionRepositoryTest {
       assertThat(disagreement.predicted()).isEqualTo(APPROVE);
       assertThat(disagreement.ruleId()).isEqualTo("R1");
     });
+  }
+
+  @Test
+  void oldDecisionsAreBlankedUnlessACurrentChallengerWasCheckedAgainstThem() {
+    Map<String, Object> inputs = Map.of("claimAmount", 500);
+    decide(1, inputs, REVIEW);
+    decide(2, inputs, REVIEW);
+    observations.open(new TaskEvent(Lifecycle.CREATING, TASK, 3, 7L, null, inputs, Instant.now()), inputs);
+    predictions.save(1, challengerId, Optional.of(new Verdict(APPROVE, 0.95, "R1")));
+    predictions.score(1, REVIEW);
+    var volumes = observations.volumes();
+
+    assertThat(observations.forgetClosedBefore(Instant.now().minusSeconds(3600))).as("none is old enough").isZero();
+    assertThat(observations.forgetClosedBefore(Instant.now().plusSeconds(1))).as("only task 2").isEqualTo(1);
+    assertThat(observations.countDecided(TASK, null)).isEqualTo(1);
+
+    database.jdbc().sql("UPDATE challenger SET status = 'RETIRED'").update();
+    assertThat(observations.forgetClosedBefore(Instant.now().plusSeconds(1))).isEqualTo(1);
+    assertThat(database.jdbc().sql("SELECT decided_by FROM observation WHERE inputs IS NULL").query(String.class).list())
+        .containsExactly(null, null);
+    assertThat(database.jdbc().sql("SELECT outcome FROM observation WHERE inputs IS NULL").query(String.class).list())
+        .containsExactly(REVIEW, REVIEW);
+    assertThat(observations.volumes()).isEqualTo(volumes);
   }
 
   private void decide(long key, Map<String, Object> inputs, String outcome) {

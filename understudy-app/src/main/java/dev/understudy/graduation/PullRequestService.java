@@ -1,6 +1,7 @@
 package dev.understudy.graduation;
 
 import dev.understudy.challenger.Challenger;
+import dev.understudy.config.CurrentUser;
 import dev.understudy.config.UnderstudyProperties;
 import dev.understudy.config.UnderstudyProperties.Git;
 import dev.understudy.domain.ConflictException;
@@ -18,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -30,6 +32,7 @@ public class PullRequestService {
 
   private static final Logger log = LoggerFactory.getLogger(PullRequestService.class);
   private static final Duration TIMEOUT = Duration.ofSeconds(30);
+  private static final int MAX_MESSAGE_LENGTH = 200;
 
   private final GraduationService graduation;
   private final Git git;
@@ -76,7 +79,8 @@ public class PullRequestService {
         "head", branch,
         "base", git.baseBranch(),
         "body", files.getOrDefault(GraduationProposal.REPORT_FILE, title))).path("html_url").asString("");
-    log.info("Opened pull request {} for challenger v{} of {}", url, challenger.version(), task);
+    log.info("{} opened pull request {} for challenger v{} of {}", CurrentUser.name(), url, challenger.version(), task);
+    graduation.recordPullRequest(challenger, url);
     return new PullRequest(url);
   }
 
@@ -86,6 +90,16 @@ public class PullRequestService {
 
   private static String sha(JsonNode response) {
     return response.path("sha").asString("");
+  }
+
+  /** GitHub's own short message, e.g. "Reference already exists". The rest of the answer is for the log only. */
+  private String message(String body) {
+    try {
+      String message = json.readTree(body).path("message").asString("");
+      return message.isBlank() ? "" : ": " + message.substring(0, Math.min(message.length(), MAX_MESSAGE_LENGTH));
+    } catch (JacksonException notJson) {
+      return "";
+    }
   }
 
   private JsonNode call(HttpMethod method, String path, Object body) {
@@ -98,8 +112,9 @@ public class PullRequestService {
       }
       return json.readTree(request.retrieve().body(String.class));
     } catch (RestClientResponseException refused) {
-      throw new ConflictException("GitHub refused %s %s with status %d: %s".formatted(
-          method, path, refused.getStatusCode().value(), refused.getResponseBodyAsString()));
+      log.warn("GitHub refused {} {}: {}", method, path, refused.getResponseBodyAsString());
+      throw new ConflictException("GitHub refused %s %s with status %d%s".formatted(
+          method, path, refused.getStatusCode().value(), message(refused.getResponseBodyAsString())));
     } catch (RestClientException unreachable) {
       throw new ConflictException("GitHub did not answer %s %s".formatted(method, path));
     }
