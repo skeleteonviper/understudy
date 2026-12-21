@@ -12,6 +12,7 @@ import dev.understudy.capture.TaskEvent.Lifecycle;
 import dev.understudy.config.UnderstudyProperties.Graduation;
 import dev.understudy.config.UnderstudyProperties;
 import dev.understudy.config.UnderstudyProperties.TaskPolicy;
+import dev.understudy.domain.BusyException;
 import dev.understudy.domain.ConflictException;
 import dev.understudy.domain.NotFoundException;
 import dev.understudy.domain.TaskRef;
@@ -28,6 +29,10 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -99,9 +104,9 @@ class ChallengerServiceTest {
   void twoReplicasTrainingTheFirstChallengerAtOnceCreateExactlyOne() {
     decideClaims(40);
     Replicas replicas = new Replicas(database);
-    ChallengerService replica = replicaService(replicas);
+    Queue<ChallengerService> replica = replicaServices(replicas);
 
-    List<Outcome<Optional<Challenger>>> outcomes = replicas.run(() -> replica.trainFirst(TASK));
+    List<Outcome<Optional<Challenger>>> outcomes = replicas.run(() -> replica.remove().trainFirst(TASK));
 
     assertThat(outcomes).allMatch(Outcome::succeeded);
     assertThat(outcomes).filteredOn(outcome -> outcome.value().isPresent()).hasSize(1);
@@ -114,9 +119,9 @@ class ChallengerServiceTest {
     decideClaims(40);
     challengers.train(TASK);
     Replicas replicas = new Replicas(database);
-    ChallengerService replica = replicaService(replicas);
+    Queue<ChallengerService> replica = replicaServices(replicas);
 
-    List<Outcome<Challenger>> outcomes = replicas.run(() -> replica.train(TASK));
+    List<Outcome<Challenger>> outcomes = replicas.run(() -> replica.remove().train(TASK));
 
     assertThat(outcomes).filteredOn(Outcome::succeeded).hasSize(1);
     assertThat(outcomes).filteredOn(outcome -> !outcome.succeeded())
@@ -124,6 +129,27 @@ class ChallengerServiceTest {
         .satisfies(lost -> assertThat(lost.failure()).isInstanceOf(ConflictException.class));
     assertThat(challengerRows()).containsExactly("1 RETIRED", "2 SHADOW");
     assertThat(statusChangeCount()).as("v1 trained and retired, v2 trained").isEqualTo(3);
+  }
+
+  @Test
+  void aNodeTrainsOneChallengerAtATimeFromTheNewestDecisionsOnly() {
+    decideClaims(40);
+    AtomicReference<ChallengerService> self = new AtomicReference<>();
+    AtomicInteger limit = new AtomicInteger();
+    self.set(new ChallengerService(new ChallengerRepository(database.jdbc(), database.json()), predictions,
+        new ObservationRepository(database.jdbc(), database.json()) {
+          @Override
+          public List<Example> decidedExamples(TaskRef task, Instant from, int most) {
+            limit.set(most);
+            assertThatThrownBy(() -> self.get().trainFirst(TASK)).isInstanceOf(BusyException.class);
+            return super.decidedExamples(task, from, 30);
+          }
+        }, Fixtures.properties(), Fixtures.metrics()));
+
+    assertThat(self.get().train(TASK).tree().trainedOn()).isEqualTo(30);
+    assertThat(limit).hasValue(Fixtures.properties().learning().maxTrainingDecisions());
+    assertThat(observations.decidedExamples(TASK, null, 3)).as("the newest, oldest first")
+        .isEqualTo(observations.decidedExamples(TASK, null, 40).subList(37, 40));
   }
 
   @Test
@@ -223,7 +249,7 @@ class ChallengerServiceTest {
     ChallengerService strict = new ChallengerService(
         new ChallengerRepository(database.jdbc(), database.json()), predictions, observations,
         new UnderstudyProperties(plain.workers(), plain.tasks(), plain.learning(),
-            new Graduation(0.9, 0.95, 10, 0.05, 0.9, 10, 0.7, 1, true, Duration.ofSeconds(30), Duration.ofHours(1)), plain.reader(), plain.git()),
+            new Graduation(0.9, 0.95, 10, 0.05, 0.9, 10, 0.7, 1, true, Duration.ofSeconds(30), Duration.ofHours(1)), plain.reader(), plain.git(), null),
         Fixtures.metrics(registry));
 
     assertThatThrownBy(() -> strict.review(TASK, 100, Review.CHALLENGER, "wrong"))
@@ -333,7 +359,7 @@ class ChallengerServiceTest {
         policy.peopleOnly(), limits, policy.readings(), whenMissing, policy.tenantId(), null, null);
     return new ChallengerService(new ChallengerRepository(database.jdbc(), database.json()), predictions, observations,
         new UnderstudyProperties(plain.workers(), List.of(changed), plain.learning(), plain.graduation(), plain.reader(),
-            plain.git()), Fixtures.metrics(registry));
+            plain.git(), null), Fixtures.metrics(registry));
   }
 
   private ChallengerService service(Instant learnFrom) {
@@ -343,7 +369,7 @@ class ChallengerServiceTest {
         policy.peopleOnly(), policy.limits(), policy.readings(), policy.whenMissing(), policy.tenantId(), learnFrom, null);
     return new ChallengerService(new ChallengerRepository(database.jdbc(), database.json()), predictions, observations,
         new UnderstudyProperties(plain.workers(), List.of(since), plain.learning(), plain.graduation(), plain.reader(),
-            plain.git()), Fixtures.metrics(registry));
+            plain.git(), null), Fixtures.metrics(registry));
   }
 
   private void disagreement(Challenger challenger, long key, String person) {
@@ -364,12 +390,16 @@ class ChallengerServiceTest {
    * the task's challengers, then meet, then write: the interleaving that would let two trainings
    * both succeed if only the replicas' own checks guarded them.
    */
+  private Queue<ChallengerService> replicaServices(Replicas replicas) {
+    return new ConcurrentLinkedQueue<>(List.of(replicaService(replicas), replicaService(replicas)));
+  }
+
   private ChallengerService replicaService(Replicas replicas) {
     ObservationRepository meetingObservations = new ObservationRepository(replicas.jdbc(), database.json()) {
       @Override
-      public List<Example> decidedExamples(TaskRef task, Instant from) {
+      public List<Example> decidedExamples(TaskRef task, Instant from, int limit) {
         replicas.meet();
-        return super.decidedExamples(task, from);
+        return super.decidedExamples(task, from, limit);
       }
     };
     return new ChallengerService(
@@ -460,7 +490,7 @@ class ChallengerServiceTest {
         policy.limits(), policy.readings(), policy.whenMissing(), policy.tenantId(), null, List.of(outcomes));
     return new ChallengerService(new ChallengerRepository(database.jdbc(), database.json()), predictions, observations,
         new UnderstudyProperties(plain.workers(), List.of(changed), plain.learning(), plain.graduation(), plain.reader(),
-            plain.git()), Fixtures.metrics(registry));
+            plain.git(), null), Fixtures.metrics(registry));
   }
 
   private void decide(long key, int amount, String outcome) {

@@ -5,14 +5,17 @@ import dev.understudy.learning.DecisionTree.Condition;
 import dev.understudy.learning.DecisionTree.Node;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.DoubleSummaryStatistics;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
@@ -32,6 +35,15 @@ public final class DecisionTreeLearner {
   /** For numbers, where the best of possibly hundreds of thresholds was picked. */
   private static final double ONE_IN_100_000 = 4.26;
 
+  /** Every distinct decision is a column of every count; a task with more is not a decision people make. */
+  static final int MAX_LABELS = 200;
+
+  /**
+   * An input whose distinct texts are longer in total is a name, a number written as text or a free text, not a
+   * category: rules on single values of it say nothing, and the tree would have to list them all.
+   */
+  static final int MAX_CATEGORY_CHARACTERS = 100_000;
+
   private final int maxDepth;
   private final int minSamplesLeaf;
 
@@ -47,7 +59,7 @@ public final class DecisionTreeLearner {
    * @param examples past decisions; those missing any usable input are left out, mirroring the
    *     tree's rule of abstaining when an input is missing
    * @param candidateFeatures input names to consider, in policy order
-   * @throws IllegalArgumentException when no example is usable
+   * @throws IllegalArgumentException when no example is usable, or there are more than {@value #MAX_LABELS} decisions
    */
   public DecisionTree fit(List<Example> examples, List<String> candidateFeatures) {
     return fit(examples, candidateFeatures, Map.of());
@@ -116,11 +128,25 @@ public final class DecisionTreeLearner {
           .map(example -> example.features().get(name))
           .filter(value -> value != null)
           .forEach(value -> seen.add(FeatureType.of(value)));
-      if (seen.size() == 1 && seen.iterator().next().isPresent()) {
+      if (seen.size() == 1 && seen.iterator().next().isPresent() && !hasTooManyCategories(examples, name)) {
         types.put(name, seen.iterator().next().get());
       }
     }
     return types;
+  }
+
+  private static boolean hasTooManyCategories(List<Example> examples, String feature) {
+    Set<String> texts = new HashSet<>();
+    int characters = 0;
+    for (Example example : examples) {
+      if (example.features().get(feature) instanceof String text && texts.add(text)) {
+        characters += text.length() + 1;
+        if (characters > MAX_CATEGORY_CHARACTERS) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   private static List<Integer> allIndexes(int size) {
@@ -137,6 +163,7 @@ public final class DecisionTreeLearner {
     private final List<Example> examples;
     private final Map<String, FeatureType> types;
     private final List<String> labels;
+    private final int[] labelOfRow;
     private final Set<String> usedFeatures = new LinkedHashSet<>();
     private int nextRule = 1;
 
@@ -144,6 +171,10 @@ public final class DecisionTreeLearner {
       this.examples = examples;
       this.types = types;
       this.labels = List.copyOf(new TreeSet<>(examples.stream().map(Example::label).toList()));
+      if (labels.size() > MAX_LABELS) {
+        throw new IllegalArgumentException("There are %d different decisions; at most %d can be learned".formatted(labels.size(), MAX_LABELS));
+      }
+      this.labelOfRow = examples.stream().mapToInt(example -> Collections.binarySearch(labels, example.label())).toArray();
     }
 
     Node build(List<Integer> rows, int depth) {
@@ -210,21 +241,15 @@ public final class DecisionTreeLearner {
       return Optional.ofNullable(best);
     }
 
-    /** One-versus-rest split for each distinct value. */
+    /** One-versus-rest split for each distinct value, in sorted order; one pass counts them all. */
     private Optional<Candidate> bestCategoricalSplit(List<Integer> rows, String feature) {
-      Set<String> values = new TreeSet<>();
-      rows.forEach(row -> values.add(literal(row, feature)));
+      Map<String, int[]> matches = new TreeMap<>();
+      rows.forEach(row -> matches.computeIfAbsent(literal(row, feature), value -> new int[labels.size()])[labelIndex(row)]++);
       int[] all = counts(rows);
       Candidate best = null;
-      for (String value : values) {
-        int[] match = new int[labels.size()];
-        int matchSize = 0;
-        for (int row : rows) {
-          if (value.equals(literal(row, feature))) {
-            match[labelIndex(row)]++;
-            matchSize++;
-          }
-        }
+      for (Map.Entry<String, int[]> value : matches.entrySet()) {
+        int[] match = value.getValue();
+        int matchSize = Arrays.stream(match).sum();
         int otherSize = rows.size() - matchSize;
         if (matchSize < minSamplesLeaf || otherSize < minSamplesLeaf) {
           continue;
@@ -235,7 +260,7 @@ public final class DecisionTreeLearner {
         }
         double impurity = weighted(match, matchSize, other, otherSize);
         if (best == null || impurity < best.impurity() - MIN_GAIN) {
-          best = new Candidate(feature, new Condition.EqualTo(value), impurity);
+          best = new Candidate(feature, new Condition.EqualTo(value.getKey()), impurity);
         }
       }
       return Optional.ofNullable(best);
@@ -260,7 +285,7 @@ public final class DecisionTreeLearner {
     }
 
     private int labelIndex(int row) {
-      return labels.indexOf(examples.get(row).label());
+      return labelOfRow[row];
     }
 
     private double number(int row, String feature) {
@@ -277,7 +302,8 @@ public final class DecisionTreeLearner {
   }
 
   /**
-   * Whether chance is ruled out as the explanation of a split, so people's occasional mistakes do not turn into rules. Light and Margolin's analysis of variance for categories: the explained share of the Gini
+   * Whether chance is ruled out as the explanation of a split, so people's occasional mistakes do
+   * not turn into rules. Light and Margolin's analysis of variance for categories: the explained share of the Gini
    * impurity, scaled by the sample size, follows a chi-squared distribution when the input is irrelevant.
    */
   private static boolean isSignificant(double before, Candidate split, int size, int labels) {

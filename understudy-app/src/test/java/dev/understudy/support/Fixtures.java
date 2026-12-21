@@ -44,10 +44,11 @@ public final class Fixtures {
         new Workers("understudy-capture", "understudy-route", "understudy-read", List.of(TaskRef.DEFAULT_TENANT)),
         List.of(new TaskPolicy(TASK.processId(), TASK.elementId(), List.of("claimAmount", "claimType"), OUTCOME,
             List.of(), Map.of(), Map.of(), Map.of("claimType", "OTHER"), null, null, null)),
-        new Learning(3, 2, 10, 0.2, Duration.ofSeconds(30)),
+        new Learning(3, 2, 10, 1000, 0.2, Duration.ofSeconds(30)),
         GRADUATION,
         new Reader("", "", "", "", Duration.ofSeconds(5), 20_000, 4),
-        NO_GIT);
+        NO_GIT,
+        null);
   }
 
   public static final Map<String, Reading> READINGS =
@@ -64,7 +65,8 @@ public final class Fixtures {
         plain.learning(),
         plain.graduation(),
         new Reader(modelUrl, "test-model", "test-key", "none", Duration.ofSeconds(5), 20_000, 4),
-        NO_GIT);
+        NO_GIT,
+        null);
   }
 
   /** Metrics into a registry of their own, for tests that do not look at them. */

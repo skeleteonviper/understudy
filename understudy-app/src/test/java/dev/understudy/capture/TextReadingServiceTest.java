@@ -94,7 +94,7 @@ class TextReadingServiceTest {
     reading.readPending();
 
     assertThat(challengers.liveStats(challenger)).isEqualTo(new AgreementStats(1, 0, 1, 1, 1));
-    assertThat(observations.decidedExamples(TASK, null)).singleElement()
+    assertThat(observations.decidedExamples(TASK, null, 10)).singleElement()
         .satisfies(example -> assertThat(example.features()).containsEntry("injury", "YES"));
   }
 

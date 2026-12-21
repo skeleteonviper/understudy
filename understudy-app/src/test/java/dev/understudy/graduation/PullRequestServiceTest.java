@@ -94,6 +94,6 @@ class PullRequestServiceTest {
     UnderstudyProperties plain = Fixtures.properties();
     Git git = new Git("http://127.0.0.1:" + github.getAddress().getPort(), repository, "main", "bpmn", "test-token");
     return new PullRequestService(graduation, new UnderstudyProperties(
-        plain.workers(), plain.tasks(), plain.learning(), plain.graduation(), plain.reader(), git), new JsonMapper());
+        plain.workers(), plain.tasks(), plain.learning(), plain.graduation(), plain.reader(), git, null), new JsonMapper());
   }
 }

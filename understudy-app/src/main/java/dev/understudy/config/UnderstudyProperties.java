@@ -33,7 +33,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
 
-/** All Understudy settings, bound from the {@code understudy.*} namespace and validated at startup. */
+/**
+ * All Understudy settings, bound from the {@code understudy.*} namespace and validated at startup.
+ *
+ * @param retention how long after a task was closed its inputs and the person who decided are kept; null keeps them
+ */
 @Validated
 @ConfigurationProperties(prefix = "understudy")
 public record UnderstudyProperties(
@@ -42,9 +46,13 @@ public record UnderstudyProperties(
     @Valid @DefaultValue Learning learning,
     @Valid @DefaultValue Graduation graduation,
     @Valid @DefaultValue Reader reader,
-    @Valid @DefaultValue Git git) {
+    @Valid @DefaultValue Git git,
+    Duration retention) {
 
   public UnderstudyProperties {
+    if (retention != null && retention.compareTo(Duration.ofDays(1)) < 0) {
+      throw new IllegalArgumentException("understudy.retention must be at least one day, e.g. P365D");
+    }
     if (workers != null && tasks != null) {
       tasks.stream().map(TaskPolicy::ref).map(TaskRef::tenantId)
           .filter(tenant -> !workers.tenantIds().contains(tenant)).findFirst().ifPresent(tenant -> {
@@ -216,6 +224,8 @@ public record UnderstudyProperties(
    * @param maxDepth deepest decision path; keeps learned rules readable for business reviewers
    * @param minSamplesLeaf smallest group of past decisions a rule may be based on
    * @param minTrainingDecisions decisions needed before the first challenger is trained
+   * @param maxTrainingDecisions the newest decisions a challenger learns from; older ones are left out, which bounds
+   *     the memory and time a training takes
    * @param holdoutFraction newest share of decisions held back to backtest a challenger
    * @param autoTrainInterval how often Understudy checks for tasks ready for their first challenger
    */
@@ -223,6 +233,7 @@ public record UnderstudyProperties(
       @Min(1) @DefaultValue("5") int maxDepth,
       @Min(1) @DefaultValue("5") int minSamplesLeaf,
       @Min(10) @DefaultValue("60") int minTrainingDecisions,
+      @Min(1000) @DefaultValue("50000") int maxTrainingDecisions,
       @DecimalMin("0.05") @DecimalMax("0.5") @DefaultValue("0.2") double holdoutFraction,
       @NotNull @DefaultValue("PT30S") Duration autoTrainInterval) {}
 

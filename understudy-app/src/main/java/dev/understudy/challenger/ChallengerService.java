@@ -7,6 +7,7 @@ import dev.understudy.config.UnderstudyProperties;
 import dev.understudy.config.UnderstudyProperties.Graduation;
 import dev.understudy.config.UnderstudyProperties.Learning;
 import dev.understudy.config.UnderstudyProperties.TaskPolicy;
+import dev.understudy.domain.BusyException;
 import dev.understudy.domain.ConflictException;
 import dev.understudy.domain.Literal;
 import dev.understudy.domain.NotFoundException;
@@ -24,6 +25,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.Semaphore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -46,6 +48,7 @@ public class ChallengerService {
   private final ObservationRepository observations;
   private final UnderstudyProperties properties;
   private final UnderstudyMetrics metrics;
+  private final Semaphore training = new Semaphore(1);
 
   public ChallengerService(
       ChallengerRepository challengers,
@@ -71,13 +74,14 @@ public class ChallengerService {
   }
 
   /**
-   * Learns a new challenger version from every decision recorded so far, or since the policy's
-   * learn-from date, and puts it in shadow mode. The backtest trains on the older decisions and scores the
+   * Learns a new challenger version from the decisions recorded so far (the newest {@link
+   * Learning#maxTrainingDecisions()}), or since the policy's learn-from date, and puts it in shadow mode. The backtest trains on the older decisions and scores the
    * newest ones, so the reported numbers describe how the model does on decisions it has not seen.
    *
    * @throws NotFoundException when the task has no policy
    * @throws ConflictException when the current challenger is graduated, there is too little data, or
    *     a concurrent training (on any node) changed the task's challengers meanwhile
+   * @throws BusyException when this node is training another challenger
    */
   @Transactional
   public Challenger train(TaskRef task) {
@@ -119,9 +123,21 @@ public class ChallengerService {
         .orElseThrow(() -> new NotFoundException("No Understudy policy is configured for " + task));
   }
 
+  /** One training at a time: each holds up to the largest allowed number of decisions in memory. */
   private Learned learn(TaskRef task, TaskPolicy policy) {
+    if (!training.tryAcquire()) {
+      throw new BusyException("Another challenger is being trained; try again when it is done");
+    }
+    try {
+      return learnAlone(task, policy);
+    } finally {
+      training.release();
+    }
+  }
+
+  private Learned learnAlone(TaskRef task, TaskPolicy policy) {
     Learning learning = properties.learning();
-    List<Example> examples = observations.decidedExamples(task, policy.learnFrom()).stream()
+    List<Example> examples = observations.decidedExamples(task, policy.learnFrom(), learning.maxTrainingDecisions()).stream()
         .filter(example -> hasOutcomesOf(policy, example.label()))
         .map(example -> new Example(DecisionTree.filled(example.features(), policy.whenMissing()), example.label()))
         .toList();

@@ -38,6 +38,9 @@ understudy:
     # OpenID Connect provider (spring.security.oauth2.*), roles from understudy.security.oidc.
     mode: ${UNDERSTUDY_SECURITY_MODE:basic}
 
+  # Optional: blank the inputs and the person of decisions closed longer ago than this, e.g. P365D.
+  retention: ${UNDERSTUDY_RETENTION:}
+
   workers:
     # Must match the job type of the cluster's global user task listener.
     capture-job-type: understudy-capture
@@ -48,6 +51,7 @@ understudy:
     max-depth: 5                  # deepest decision path; keeps learned rules readable
     min-samples-leaf: 5           # smallest group of past decisions a rule may be based on
     min-training-decisions: 60    # decisions needed before the first challenger is trained
+    max-training-decisions: 50000 # only the newest ones are learned from; bounds memory and time
     holdout-fraction: 0.2         # newest share of decisions held back to backtest a challenger
     auto-train-interval: PT30S    # how often tasks are checked for their first challenger
 

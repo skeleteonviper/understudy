@@ -113,6 +113,29 @@ class PredictionRepositoryTest {
     });
   }
 
+  @Test
+  void oldDecisionsAreBlankedUnlessACurrentChallengerWasCheckedAgainstThem() {
+    Map<String, Object> inputs = Map.of("claimAmount", 500);
+    decide(1, inputs, REVIEW);
+    decide(2, inputs, REVIEW);
+    observations.open(new TaskEvent(Lifecycle.CREATING, TASK, 3, 7L, null, inputs, Instant.now()), inputs);
+    predictions.save(1, challengerId, Optional.of(new Verdict(APPROVE, 0.95, "R1")));
+    predictions.score(1, REVIEW);
+    var volumes = observations.volumes();
+
+    assertThat(observations.forgetClosedBefore(Instant.now().minusSeconds(3600))).as("none is old enough").isZero();
+    assertThat(observations.forgetClosedBefore(Instant.now().plusSeconds(1))).as("only task 2").isEqualTo(1);
+    assertThat(observations.countDecided(TASK, null)).isEqualTo(1);
+
+    database.jdbc().sql("UPDATE challenger SET status = 'RETIRED'").update();
+    assertThat(observations.forgetClosedBefore(Instant.now().plusSeconds(1))).isEqualTo(1);
+    assertThat(database.jdbc().sql("SELECT decided_by FROM observation WHERE inputs IS NULL").query(String.class).list())
+        .containsExactly(null, null);
+    assertThat(database.jdbc().sql("SELECT outcome FROM observation WHERE inputs IS NULL").query(String.class).list())
+        .containsExactly(REVIEW, REVIEW);
+    assertThat(observations.volumes()).isEqualTo(volumes);
+  }
+
   private void decide(long key, Map<String, Object> inputs, String outcome) {
     TaskEvent event = new TaskEvent(Lifecycle.COMPLETING, TASK, key, 7L, "dana", inputs, Instant.now());
     observations.decide(event, inputs, outcome);
