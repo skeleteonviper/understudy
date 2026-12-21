@@ -61,12 +61,18 @@ public record UnderstudyProperties(
    * Job types Understudy works on. They must match the cluster's global listener and the BPMN.
    *
    * @param tenantIds the tenants Understudy observes; its client must be assigned to each of them
+   * @param streamJobs whether Camunda pushes jobs over gRPC at once instead of waiting to be asked. Polling goes on
+   *     beside it, so a cluster without gRPC still works, only slower
+   * @param jobTimeout how long Camunda waits before it hands out a job again whose answer got lost. A person's task
+   *     stands still that long, so it is much shorter than the client's default of five minutes
    */
   public record Workers(
       @NotBlank @DefaultValue("understudy-capture") String captureJobType,
       @NotBlank @DefaultValue("understudy-route") String routeJobType,
       @NotBlank @DefaultValue("understudy-read") String readJobType,
-      @NotEmpty @DefaultValue(TaskRef.DEFAULT_TENANT) List<@NotBlank String> tenantIds) {}
+      @NotEmpty @DefaultValue(TaskRef.DEFAULT_TENANT) List<@NotBlank String> tenantIds,
+      @DefaultValue("true") boolean streamJobs,
+      @NotNull @DefaultValue("PT30S") Duration jobTimeout) {}
 
   /**
    * The GitHub repository that holds the process models, for graduation proposals as pull requests.

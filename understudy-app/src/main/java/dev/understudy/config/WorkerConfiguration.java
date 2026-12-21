@@ -24,6 +24,8 @@ public class WorkerConfiguration {
         .jobType(properties.workers().captureJobType())
         .handler(handler)
         .name("understudy-capture")
+        .timeout(properties.workers().jobTimeout())
+        .streamEnabled(properties.workers().streamJobs())
         .tenantIds(properties.workers().tenantIds())
         .fetchVariables(properties.capturedVariables())
         .open();
@@ -36,6 +38,8 @@ public class WorkerConfiguration {
         .jobType(properties.workers().routeJobType())
         .handler(handler)
         .name("understudy-route")
+        .timeout(properties.workers().jobTimeout())
+        .streamEnabled(properties.workers().streamJobs())
         .tenantIds(properties.workers().tenantIds())
         .fetchVariables(ProcessContract.VARIABLE_RESULT)
         .open();
@@ -49,6 +53,8 @@ public class WorkerConfiguration {
         .handler(handler)
         .timeout(properties.reader().timeout().multipliedBy(2))
         .name("understudy-read")
+        .maxJobsActive(properties.reader().parallel()) // a slow model must not take every thread from capture
+        .streamEnabled(properties.workers().streamJobs())
         .tenantIds(properties.workers().tenantIds())
         .fetchVariables(properties.textVariables())
         .open();

@@ -26,6 +26,9 @@ management:
 camunda:
   client:
     mode: self-managed
+    # Jobs handled at once. A person's task waits for its job, so with the client's default of 1 a busy hour queues up.
+    # Keep it above understudy.reader.parallel and near the database pool size (spring.datasource.hikari, default 10).
+    execution-threads: ${UNDERSTUDY_WORKER_THREADS:8}
     rest-address: ${CAMUNDA_REST_ADDRESS:http://localhost:8080}
     grpc-address: ${CAMUNDA_GRPC_ADDRESS:http://localhost:26500}
     auth:

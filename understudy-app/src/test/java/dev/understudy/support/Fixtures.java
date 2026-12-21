@@ -41,7 +41,7 @@ public final class Fixtures {
 
   public static UnderstudyProperties properties() {
     return new UnderstudyProperties(
-        new Workers("understudy-capture", "understudy-route", "understudy-read", List.of(TaskRef.DEFAULT_TENANT)),
+        new Workers("understudy-capture", "understudy-route", "understudy-read", List.of(TaskRef.DEFAULT_TENANT), true, Duration.ofSeconds(30)),
         List.of(new TaskPolicy(TASK.processId(), TASK.elementId(), List.of("claimAmount", "claimType"), OUTCOME,
             List.of(), Map.of(), Map.of(), Map.of("claimType", "OTHER"), null, null, null)),
         new Learning(3, 2, 10, 0.2, Duration.ofSeconds(30)),

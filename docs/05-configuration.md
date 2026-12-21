@@ -163,6 +163,10 @@ How these are used is explained in [graduation and safety](07-graduation-and-saf
 | `route-job-type` | `understudy-route` | Job type written into the route step of generated BPMN. Changing it does not update processes already graduated. |
 | `read-job-type` | `understudy-read` | Job type of the read step in generated processes of tasks with `readings` |
 | `tenant-ids` | `<default>` | Tenants to observe. Assign Understudy's client to each of them in Camunda |
+| `stream-jobs` | `true` | Camunda pushes jobs over gRPC as soon as they exist. Polling goes on beside it, so a cluster without gRPC works too, only slower |
+| `job-timeout` | `PT30S` | How long Camunda waits before it hands out a job again whose answer got lost, for example on a broken connection. The person's task stands still that long |
+
+`camunda.client.execution-threads` (`UNDERSTUDY_WORKER_THREADS`, default `8`) is how many jobs one replica handles at once. A user task waits for its job, so too few threads slow people down in a busy hour. Keep it above `understudy.reader.parallel` and near the size of the database pool.
 
 ## Service settings
 
