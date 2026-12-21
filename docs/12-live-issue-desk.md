@@ -33,13 +33,13 @@ export MODEL_URL=https://your-provider.example/v1
 export MODEL_NAME=your-model
 export MODEL_API_KEY=...          # never commit it
 docker compose -f docker/docker-compose.yaml --profile agent up -d
-java -jar understudy-app/target/understudy-app-0.5.0.jar
+java -jar understudy-app/target/understudy-app-0.6.0-SNAPSHOT.jar
 ```
 
 In a second terminal:
 
 ```bash
-java -jar understudy-demo/target/understudy-demo-0.5.0.jar --demo.story=issues --demo.claims=120
+java -jar understudy-demo/target/understudy-demo-0.6.0-SNAPSHOT.jar --demo.story=issues --demo.claims=120
 ```
 
 Every issue costs about two model calls and 10,000 tokens. Stop it with Ctrl+C; it continues where it stopped. All settings are in the [configuration](05-configuration.md#demo-settings).
