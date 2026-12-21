@@ -31,7 +31,7 @@ public class WorkerConfiguration {
         .open();
   }
 
-  /** Routes cases of graduated tasks; fetches only the DMN result. */
+  /** Routes cases of graduated tasks; fetches only the DMN result and the inputs it was made from. */
   @Bean(destroyMethod = "close")
   JobWorker routeWorker(CamundaClient client, RouteJobHandler handler, UnderstudyProperties properties) {
     return client.newWorker()
@@ -41,7 +41,7 @@ public class WorkerConfiguration {
         .timeout(properties.workers().jobTimeout())
         .streamEnabled(properties.workers().streamJobs())
         .tenantIds(properties.workers().tenantIds())
-        .fetchVariables(ProcessContract.VARIABLE_RESULT)
+        .fetchVariables(properties.routedVariables())
         .open();
   }
 

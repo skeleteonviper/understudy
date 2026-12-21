@@ -160,7 +160,7 @@ class BasicSignInTest {
     for (int i = 0; i < LoginThrottle.MAX_FAILURES; i++) {
       as("mallory", "guess-" + i, get("/api/tasks")).andExpect(status().isUnauthorized());
     }
-    as("mallory", "one-more", get("/api/tasks"))
+    as("MALLORY", "one-more", get("/api/tasks"))
         .andExpect(status().isTooManyRequests())
         .andExpect(header().exists(HttpHeaders.RETRY_AFTER));
     as("vera", "vera-secret", get("/api/tasks")).andExpect(status().isOk());

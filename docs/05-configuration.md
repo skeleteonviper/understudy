@@ -27,7 +27,7 @@ Each entry opts one user task into learning. Understudy reads and stores only th
 | `inputs` | yes, at least one | Variables the person sees when deciding (the features) |
 | `outcome` | this or `outcomes` | Variable the person's decision is written to (the label). Must hold a string, number or boolean |
 | `outcomes` | this or `outcome` | The variables, when the decision is written to several, for example `[decision, riskTier]`. See [several variables](#decisions-of-several-variables) |
-| `people-only` | no | Decisions only a person may take, for example `[REJECT]` or `[false]`. Never automated, however certain. With several outcome variables, a decision is reserved when any of them has such a value |
+| `people-only` | no | Decisions only a person may take, for example `[REJECT]` or `[false]`. Never automated, however certain. With several outcome variables, a decision is reserved when any of them has such a value. YAML reads an unquoted `NO`, `YES`, `ON` or `OFF` as true or false; such a word is reserved all the same, but quote it (`["NO"]`) to be clear. The log warns about a decision nobody has made yet, which is often a spelling mistake |
 | `limits` | no | Bounds for numeric inputs, for example `claimAmount: {min: 0, max: 5000}`. A case outside them always goes to a person |
 | `readings` | no | Inputs a language model reads from free text. See [free text](#free-text-understudyreader) |
 | `when-missing` | no | What a missing input counts as, for example `priorClaims: 0`. Without it, a case with a missing input always goes to a person |

@@ -8,6 +8,7 @@ import dev.understudy.metrics.UnderstudyMetrics;
 import io.camunda.client.api.response.ActivatedJob;
 import io.camunda.client.api.worker.JobClient;
 import io.camunda.client.api.worker.JobHandler;
+import java.util.Map;
 import org.springframework.stereotype.Component;
 
 /**
@@ -32,10 +33,11 @@ public class RouteJobHandler implements JobHandler {
   public void handle(JobClient client, ActivatedJob job) {
     TaskRef task = task(job);
     int version = challengerVersion(job);
-    RouteDecision decision = routing.route(
-        task, version, job.getProcessInstanceKey(), job.getVariablesAsMap().get(ProcessContract.VARIABLE_RESULT));
+    Map<String, Object> variables = job.getVariablesAsMap();
+    Route route = routing.routed(job.getKey()).orElseGet(() -> routing.route(task, version, job.getProcessInstanceKey(),
+        job.getKey(), variables.get(ProcessContract.VARIABLE_RESULT), variables).route());
     JobAnswer.send(client, job,
-        client.newCompleteCommand(job).variable(ProcessContract.VARIABLE_ROUTE, decision.route().value()));
+        client.newCompleteCommand(job).variable(ProcessContract.VARIABLE_ROUTE, route.value()));
   }
 
   private TaskRef task(ActivatedJob job) {

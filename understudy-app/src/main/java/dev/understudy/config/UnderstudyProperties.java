@@ -1,6 +1,7 @@
 package dev.understudy.config;
 
 import dev.understudy.domain.Literal;
+import dev.understudy.domain.ProcessContract;
 import dev.understudy.domain.TaskRef;
 import dev.understudy.learning.Range;
 import dev.understudy.reader.Reading;
@@ -22,6 +23,7 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -176,6 +178,8 @@ public record UnderstudyProperties(
       Instant learnFrom,
       @NotEmpty(message = "must name at least one variable, or set outcome") List<@NotBlank String> outcomes) {
 
+    private static final Map<String, List<String>> YAML_WORDS =
+        Map.of("true", List.of("YES", "ON", "TRUE"), "false", List.of("NO", "OFF", "FALSE"));
     private static final Pattern PLAIN_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
 
     public TaskPolicy {
@@ -205,19 +209,30 @@ public record UnderstudyProperties(
       return Stream.concat(inputs.stream(), readings.keySet().stream()).toList();
     }
 
+    /**
+     * Whether only a person may take this decision, or a part of it. YAML reads an unquoted {@code NO} as {@code false},
+     * so {@code people-only: [NO]} arrives here as "false"; it reserves every word that YAML reads that way.
+     */
+    public boolean isForPeople(String decision) {
+      return peopleOnly.stream().anyMatch(reserved -> Literal.holds(decision, reserved)
+          || YAML_WORDS.getOrDefault(reserved, List.of()).stream()
+              .anyMatch(word -> Stream.of(word, word.toLowerCase(Locale.ROOT), word.charAt(0) + word.substring(1).toLowerCase(Locale.ROOT))
+                  .anyMatch(spelling -> Literal.holds(decision, spelling))));
+    }
+
     public TaskRef ref() {
       return new TaskRef(processId, elementId, tenantId);
     }
 
     /**
-     * Identifies the settings that training builds into a challenger: its inputs, limits and when-missing values. A
+     * Identifies the settings that training builds into a challenger: its inputs, outcome, limits and when-missing values. A
      * challenger keeps it and stops deciding when it changes; otherwise a limit that was tightened later would be
      * ignored. The order of the settings does not count.
      */
     public String fingerprint() {
       Map<String, String> missing = new TreeMap<>();
       whenMissing.forEach((name, value) -> missing.put(name, Literal.of(value).orElseGet(value::toString)));
-      String settings = "inputs=%s limits=%s when-missing=%s".formatted(new TreeSet<>(features()), new TreeMap<>(limits), missing);
+      String settings = "inputs=%s outcomes=%s limits=%s when-missing=%s".formatted(new TreeSet<>(features()), new TreeSet<>(outcomes), new TreeMap<>(limits), missing);
       try {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(settings.getBytes(StandardCharsets.UTF_8)));
       } catch (NoSuchAlgorithmException e) {
@@ -290,6 +305,12 @@ public record UnderstudyProperties(
     List<String> names = tasks.stream()
         .flatMap(policy -> policy.readings().values().stream()).map(Reading::from).distinct().toList();
     return names.isEmpty() ? List.of(NO_VARIABLES) : names;
+  }
+
+  /** What the route worker asks Zeebe for: the decision table's result, and the inputs to check it with. */
+  public List<String> routedVariables() {
+    return Stream.concat(
+        Stream.of(ProcessContract.VARIABLE_RESULT), tasks.stream().flatMap(policy -> policy.features().stream())).distinct().toList();
   }
 
   /** Every variable any policy needs: the only variables the capture worker asks Zeebe for. */

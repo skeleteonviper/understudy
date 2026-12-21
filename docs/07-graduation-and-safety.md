@@ -138,11 +138,11 @@ For every case, the generated process evaluates the DMN, then asks Understudy's 
 1. the task's current challenger is the version the process was built from;
 2. that challenger is `GRADUATED`;
 3. the process around it is the approved one, or an operator confirmed the change;
-4. it was trained with the policy's present inputs, limits, when-missing values, `learn-from` date and outcome variables;
+4. the task is still under `understudy.tasks`, and the challenger was trained with the policy's present inputs, limits, when-missing values, `learn-from` date and outcome variables;
 5. the DMN returned a decision (no guard rule matched: every input is present, of the expected type and within the familiar range);
 6. its confidence is at least `min-confidence`;
 7. the language model and questions behind its text inputs, if any, are the ones it was proven with;
-8. the result is exactly what that rule learned, so a changed decision table cannot borrow a proven rule's name;
+8. Understudy decides the case again itself and gets the same decision from the same rule, so an edited decision table automates nothing it was not proven for;
 9. the rule that decided has enough evidence of its own, and its decision is not in the policy's `people-only` list;
 10. the case is not drawn for the audit sample.
 
@@ -207,7 +207,7 @@ When you know that the change touches the decision:
 
 Understudy also refuses to deploy a proposal that would undo a change made to the process since it was generated.
 
-**What it cannot see:** it compares these two process models only. If only the generated decision table is replaced, by deploying it with an identical child process, the check sees nothing; the route worker then still sends every result to people that differs from what the named rule learned. If a job worker calculates `debtRatio` differently, or a decision table or called process elsewhere changes, the model looks the same. Demote before such changes; otherwise only the limits of the inputs and the audit sample can catch them.
+**What it cannot see:** it compares these two process models only. If only the generated decision table is replaced, by deploying it with an identical child process, the check sees nothing; the route worker then still decides every case again itself, and sends it to people when the table says something else. If a job worker calculates `debtRatio` differently, or a decision table or called process elsewhere changes, the model looks the same. Demote before such changes; otherwise only the limits of the inputs and the audit sample can catch them.
 
 ## Rolling back
 

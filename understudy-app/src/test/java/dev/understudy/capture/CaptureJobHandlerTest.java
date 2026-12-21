@@ -17,11 +17,13 @@ import static org.mockito.Mockito.when;
 import dev.understudy.capture.TaskEvent.Lifecycle;
 import dev.understudy.domain.ProcessContract;
 import dev.understudy.domain.TaskRef;
+import dev.understudy.jobs.JobAnswer;
 import dev.understudy.support.Fixtures;
 import io.camunda.client.api.CamundaFuture;
 import io.camunda.client.api.command.ClientException;
 import io.camunda.client.api.command.CompleteJobCommandStep1;
 import io.camunda.client.api.command.FailJobCommandStep1;
+import io.camunda.client.api.command.ProblemException;
 import io.camunda.client.api.command.FailJobCommandStep1.FailJobCommandStep2;
 import io.camunda.client.api.response.ActivatedJob;
 import io.camunda.client.api.response.UserTaskProperties;
@@ -174,6 +176,29 @@ class CaptureJobHandlerTest {
 
     verify(again).retryBackoff(Duration.ofSeconds(1));
     verify(again).send();
+  }
+
+  @Test
+  void anAnswerForAJobThatIsGoneIsDropped() {
+    CompleteJobCommandStep1 complete = mock(CompleteJobCommandStep1.class);
+    when(client.newCompleteCommand(job)).thenReturn(complete);
+    ProblemException gone = mock(ProblemException.class);
+    when(gone.code()).thenReturn(404);
+    when(complete.send()).thenThrow(gone);
+
+    JobAnswer.send(client, job, complete);
+
+    verify(client, never()).newFailCommand(job);
+  }
+
+  @Test
+  void anAnswerTheClusterRejectsForGoodUsesUpRetriesSoThatAnIncidentShowsIt() {
+    CompleteJobCommandStep1 complete = mock(CompleteJobCommandStep1.class);
+    ProblemException rejected = mock(ProblemException.class);
+    when(rejected.code()).thenReturn(400);
+    when(complete.send()).thenThrow(rejected);
+
+    assertThatThrownBy(() -> JobAnswer.send(client, job, complete)).isSameAs(rejected);
   }
 
   private void assertCompletedWithoutVariables() {

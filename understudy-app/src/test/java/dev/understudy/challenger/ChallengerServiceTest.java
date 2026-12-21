@@ -333,7 +333,7 @@ class ChallengerServiceTest {
     ChallengerService tightened = service(Map.of("claimAmount", new Range(null, 900.0)), Map.of("claimType", "OTHER"));
     assertThat(tightened.policyChanged(trained)).isTrue();
     assertThat(tightened.readiness(trained).blockers())
-        .contains("the policy's inputs, limits or when-missing changed since training; train a new challenger");
+        .contains("the policy's inputs, outcome, limits or when-missing changed since training; train a new challenger");
     assertThat(service(Map.of("claimAmount", new Range(null, 1500.0)), Map.of()).policyChanged(trained)).isTrue();
   }
 

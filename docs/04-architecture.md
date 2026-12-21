@@ -200,7 +200,8 @@ People are the default. A case is routed `auto` only if all of these hold, check
 | The task has a current challenger | `no challenger` | `no_challenger` |
 | Its version equals the `understudy-challenger` header of the process | `process built from vN, current challenger is vM` | `stale_process` |
 | Its status is `GRADUATED` | `challenger vN is DEMOTED` (or `SHADOW`) | `not_graduated` |
-| The policy's inputs, limits and when-missing values are the ones it was trained with | `inputs, limits or when-missing changed since training` | `policy_changed` |
+| The task is still under `understudy.tasks` | `the task has no policy any more` | `no_policy` |
+| The policy's inputs, outcome, limits and when-missing values are the ones it was trained with | `inputs, outcome, limits or when-missing changed since training` | `policy_changed` |
 | Outcome variables unchanged since training | `the outcome variables changed since training` | `outcomes_changed` |
 | No unconfirmed change of the process | `process version 7 differs from the approved one: changed review-late` | `process_changed` |
 | It was trained with the policy's present `learn-from` date | `learn-from changed since training` | `learning_restarted` |
@@ -209,7 +210,7 @@ People are the default. A case is routed `auto` only if all of these hold, check
 | Confidence is at least `min-confidence` | `confidence below 0.9` | `low_confidence` |
 | The language model and questions are the ones the evidence was gathered with | `the language model or its questions changed` | `reader_changed` |
 | The rule has enough evidence of its own and its decision is not reserved for people | `rule R3 may not decide on its own` | `rule_not_allowed` |
-| The result is what that rule learned: same decision, same confidence | `the result is not what rule R3 learned` | `result_changed` |
+| Understudy decides the case again itself and gets the same decision from the same rule | `the decision table's result is not what the challenger decides` | `result_changed` |
 | The case is not drawn for the audit sample (`human-sample-rate`) | `audit sample` | `audit_sample` |
 
 An `auto` case records `confident, rule R3` (for example; metric cause `confident`). The `cause` is the `understudy.routes` tag described in [operations](09-operations.md#metrics). Because the check reads the challenger's current status on every case, a demotion or retraining takes effect on the next case without redeploying.

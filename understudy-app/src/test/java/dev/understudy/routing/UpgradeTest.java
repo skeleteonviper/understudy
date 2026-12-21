@@ -60,7 +60,8 @@ class UpgradeTest {
               return 0.99;
             }
           });
-      assertThat(routing.route(TASK, 1, 7L, Map.of("decision", "APPROVE", "confidence", 0.95, "rule", "R1")).cause())
+      assertThat(routing.route(TASK, 1, 7L, 7L, Map.of("decision", "APPROVE", "confidence", 0.95, "rule", "R1"),
+          Map.of("claimAmount", 240)).cause())
           .isEqualTo(RouteCause.CONFIDENT);
     }
   }

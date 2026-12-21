@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -22,18 +23,24 @@ public class RoutingRepository {
     this.jdbc = jdbc;
   }
 
-  public void insert(TaskRef task, int challengerVersion, long processInstanceKey, RouteDecision decision) {
+  public void insert(TaskRef task, int challengerVersion, long processInstanceKey, long jobKey, RouteDecision decision) {
     jdbc.sql("""
-            INSERT INTO routing (task_ref, challenger_version, process_instance_key, route, reason, confidence, created_at)
-            VALUES (:task, :version, :instance, :route, :reason, :confidence, :at)""")
+            INSERT INTO routing (task_ref, challenger_version, process_instance_key, job_key, route, reason, confidence, created_at)
+            VALUES (:task, :version, :instance, :job, :route, :reason, :confidence, :at)""")
         .param("task", task.toString())
         .param("version", challengerVersion)
         .param("instance", processInstanceKey)
+        .param("job", jobKey)
         .param("route", decision.route().name())
         .param("reason", truncate(decision.reason()))
         .param("confidence", decision.confidence())
         .param("at", Timestamp.from(Instant.now()))
         .update();
+  }
+
+  public Optional<Route> routeOf(long jobKey) {
+    return jdbc.sql("SELECT route FROM routing WHERE job_key = :job").param("job", jobKey)
+        .query(String.class).optional().map(Route::valueOf);
   }
 
   public boolean routedSince(TaskRef task, int challengerVersion, Instant since) {

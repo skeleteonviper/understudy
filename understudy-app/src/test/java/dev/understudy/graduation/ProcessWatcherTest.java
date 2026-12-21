@@ -107,7 +107,7 @@ class ProcessWatcherTest {
 
     assertThat(pause().processVersion()).isEqualTo(3);
     assertThat(pause().reason()).isEqualTo("process version 3 differs from the approved one: changed triage_overdue");
-    assertThat(routing.route(TASK, 1, 7L, CONFIDENT).cause()).isEqualTo(RouteCause.PROCESS_CHANGED);
+    assertThat(routing.route(TASK, 1, 7L, 7L, CONFIDENT, Map.of("claimAmount", 240)).cause()).isEqualTo(RouteCause.PROCESS_CHANGED);
     assertThat(history()).containsExactly("- > SHADOW", "SHADOW > GRADUATED", "GRADUATED > GRADUATED");
 
     assertThatThrownBy(() -> graduation.confirmProcess(TASK, 2))
@@ -116,7 +116,7 @@ class ProcessWatcherTest {
     watcher.checkProcesses();
 
     assertThat(pause()).isNull();
-    assertThat(routing.route(TASK, 1, 8L, CONFIDENT).cause()).isIn(RouteCause.CONFIDENT, RouteCause.AUDIT_SAMPLE);
+    assertThat(routing.route(TASK, 1, 8L, 8L, CONFIDENT, Map.of("claimAmount", 240)).cause()).isIn(RouteCause.CONFIDENT, RouteCause.AUDIT_SAMPLE);
     assertThatThrownBy(() -> graduation.confirmProcess(TASK, 3))
         .isInstanceOf(ConflictException.class).hasMessageContaining("is not paused");
   }
@@ -135,7 +135,7 @@ class ProcessWatcherTest {
   @Test
   void anOldCopyWithoutTheDecisionIsNoticedAndCannotBeConfirmed() {
     deployed(2, graduated);
-    routing.route(TASK, 1, 7L, CONFIDENT);
+    routing.route(TASK, 1, 7L, 7L, CONFIDENT, Map.of("claimAmount", 240));
     deployed(3, original);
     watcher.checkProcesses();
 
@@ -192,7 +192,7 @@ class ProcessWatcherTest {
 
     assertThat(pause().reason()).isEqualTo("version 2 of the generated process understudy_process_claim_triage__triage_claim"
         + " differs from the approved one: changed understudy_routes");
-    assertThat(routing.route(TASK, 1, 7L, CONFIDENT).cause()).isEqualTo(RouteCause.PROCESS_CHANGED);
+    assertThat(routing.route(TASK, 1, 7L, 7L, CONFIDENT, Map.of("claimAmount", 240)).cause()).isEqualTo(RouteCause.PROCESS_CHANGED);
 
     deployedChild(3, unrouted("7"));
     assertThatThrownBy(() -> graduation.confirmProcess(TASK, 2))

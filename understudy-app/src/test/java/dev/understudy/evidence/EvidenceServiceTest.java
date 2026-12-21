@@ -96,13 +96,13 @@ class EvidenceServiceTest {
     Challenger graduated = challengerRows.updateStatus(first, ChallengerStatus.GRADUATED, "confident agreement 100.0%");
     proposals.save(TASK, 1, Map.of(first.decisionId() + ".dmn", STORED_DMN, "GRADUATION.md", REPORT));
     RoutingRepository routings = new RoutingRepository(database.jdbc());
-    routings.insert(TASK, 1, 7001L, new RouteDecision(RouteCause.CONFIDENT, "confident, rule R1", 0.95));
-    routings.insert(TASK, 1, 7002L, new RouteDecision(RouteCause.AUDIT_SAMPLE, "audit sample", 0.95));
-    routings.insert(TASK, 1, 7003L, new RouteDecision(RouteCause.NO_RESULT, "no challenger result", null));
+    routings.insert(TASK, 1, 7001L, 7001L, new RouteDecision(RouteCause.CONFIDENT, "confident, rule R1", 0.95));
+    routings.insert(TASK, 1, 7002L, 7002L, new RouteDecision(RouteCause.AUDIT_SAMPLE, "audit sample", 0.95));
+    routings.insert(TASK, 1, 7003L, 7003L, new RouteDecision(RouteCause.NO_RESULT, "no challenger result", null));
     Challenger demoted = challengerRows.updateStatus(graduated, ChallengerStatus.DEMOTED, "manual: new regulation");
     challengerRows.updateStatus(demoted, ChallengerStatus.RETIRED, "replaced by v2");
     challengerRows.insert(TASK, 2, Fixtures.tree(), new Backtest(60, 15, 0.8, 0.7, 0.9), null, null, null, "trained on 75 decisions");
-    routings.insert(TASK, 2, 7004L, new RouteDecision(RouteCause.NOT_GRADUATED, "challenger v2 is SHADOW", null));
+    routings.insert(TASK, 2, 7004L, 7004L, new RouteDecision(RouteCause.NOT_GRADUATED, "challenger v2 is SHADOW", null));
   }
 
   @AfterEach

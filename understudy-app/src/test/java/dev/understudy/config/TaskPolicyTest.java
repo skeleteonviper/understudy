@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.understudy.config.UnderstudyProperties.TaskPolicy;
+import dev.understudy.domain.TaskRef;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -57,5 +58,26 @@ class TaskPolicyTest {
     Map<String, String> settings = new HashMap<>(Map.of("t.process-id", "p", "t.element-id", "e", "t.inputs", "amount"));
     outcomes.forEach((name, value) -> settings.put("t." + name, value));
     return new Binder(List.of(new MapConfigurationPropertySource(settings))).bind("t", TaskPolicy.class).get();
+  }
+
+  @Test
+  void anUnquotedNoInYamlStillReservesTheDecisionForPeople() {
+    TaskPolicy policy = new TaskPolicy("loan", "decide", List.of("amount"), "decision", List.of("false"), null, null, null,
+        TaskRef.DEFAULT_TENANT, null, null);
+
+    assertThat(policy.isForPeople("\"NO\"")).isTrue();
+    assertThat(policy.isForPeople("\"No\"")).isTrue();
+    assertThat(policy.isForPeople("false")).isTrue();
+    assertThat(policy.isForPeople("\"YES\"")).isFalse();
+  }
+
+  @Test
+  void anotherOutcomeVariableIsAnotherPolicy() {
+    assertThat(withOutcome("decision").fingerprint()).isNotEqualTo(withOutcome("verdict").fingerprint());
+  }
+
+  private static TaskPolicy withOutcome(String outcome) {
+    return new TaskPolicy("loan", "decide", List.of("amount"), outcome, List.of(), null, null, null,
+        TaskRef.DEFAULT_TENANT, null, null);
   }
 }

@@ -141,6 +141,11 @@ public class ChallengerService {
         .filter(example -> hasOutcomesOf(policy, example.label()))
         .map(example -> new Example(DecisionTree.filled(example.features(), policy.whenMissing()), example.label()))
         .toList();
+    List<String> unknown = policy.peopleOnly().stream()
+        .filter(reserved -> examples.stream().noneMatch(example -> Literal.holds(example.label(), reserved))).toList();
+    if (!unknown.isEmpty()) {
+      log.warn("people-only of {} names {}, which nobody has decided yet: check the spelling", task, unknown);
+    }
     if (examples.size() < learning.minTrainingDecisions()) {
       throw new ConflictException("%s has %d decided tasks%s; training needs at least %d".formatted(task, examples.size(),
           policy.learnFrom() == null ? "" : " since " + policy.learnFrom(), learning.minTrainingDecisions()));
@@ -223,7 +228,7 @@ public class ChallengerService {
       blockers.add("the outcome variables changed since training; train a new challenger");
     }
     if (policyChanged(challenger)) {
-      blockers.add("the policy's inputs, limits or when-missing changed since training; train a new challenger");
+      blockers.add("the policy's inputs, outcome, limits or when-missing changed since training; train a new challenger");
     }
     long unreviewed = predictions.unreviewed(challenger.id(), graduation.minConfidence());
     if (unreviewed > 0) {
@@ -253,12 +258,12 @@ public class ChallengerService {
   public List<RuleEvidence> ruleEvidence(Challenger challenger) {
     Graduation graduation = properties.graduation();
     Map<String, long[]> counts = predictions.ruleCounts(challenger.id(), graduation.minConfidence());
-    List<String> peopleOnly = properties.policy(challenger.task()).map(TaskPolicy::peopleOnly).orElse(List.of());
+    Optional<TaskPolicy> policy = properties.policy(challenger.task());
     return challenger.tree().leaves().stream()
         .map(leaf -> {
           long[] checked = counts.getOrDefault(leaf.ruleId(), new long[2]);
           boolean automated = leaf.confidence() >= graduation.minConfidence()
-              && peopleOnly.stream().noneMatch(decision -> Literal.holds(leaf.label(), decision))
+              && policy.isPresent() && !policy.get().isForPeople(leaf.label())
               && checked[0] >= graduation.minRuleDecisions()
               && checked[1] >= graduation.agreementThreshold() * checked[0];
           return new RuleEvidence(leaf.ruleId(), checked[0], checked[1], automated);

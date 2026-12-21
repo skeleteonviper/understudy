@@ -10,6 +10,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import org.slf4j.Logger;
@@ -33,6 +34,7 @@ final class LoginThrottle extends OncePerRequestFilter {
 
   private static final Logger log = LoggerFactory.getLogger(LoginThrottle.class);
 
+  /** @param user in lower case, because accounts are found whatever the case and each spelling would get its own tries */
   private record Login(String address, String user) {}
 
   private record Failures(int count, Instant last) {}
@@ -70,7 +72,7 @@ final class LoginThrottle extends OncePerRequestFilter {
   private Optional<Login> login(HttpServletRequest request) {
     try {
       return Optional.ofNullable(credentials.convert(request)).map(token -> new Login(request.getRemoteAddr(),
-          token.getName().substring(0, Math.min(token.getName().length(), MAX_NAME_LENGTH))));
+          token.getName().substring(0, Math.min(token.getName().length(), MAX_NAME_LENGTH)).toLowerCase(Locale.ROOT)));
     } catch (AuthenticationException malformed) {
       return Optional.empty(); // refused by the authentication filter
     }
