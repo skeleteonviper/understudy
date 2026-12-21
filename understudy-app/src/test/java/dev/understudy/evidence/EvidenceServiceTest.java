@@ -17,6 +17,7 @@ import dev.understudy.challenger.ChallengerService;
 import dev.understudy.challenger.ChallengerStatus;
 import dev.understudy.challenger.PredictionRepository;
 import dev.understudy.dmn.DmnExporter;
+import dev.understudy.domain.BusyException;
 import dev.understudy.domain.NotFoundException;
 import dev.understudy.domain.TaskRef;
 import dev.understudy.graduation.BpmnGraduator;
@@ -45,6 +46,7 @@ import java.util.zip.ZipInputStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
@@ -216,6 +218,32 @@ class EvidenceServiceTest {
   }
 
   @Test
+  void aDownloadHoldsNoTransactionAndOnlyAFewRunAtOnce() throws IOException {
+    EvidencePack pack = evidence.pack(TASK, 1);
+    EvidenceService.Export slow = evidence.export(pack);
+    assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+    EvidenceService.Export slower = evidence.export(pack);
+
+    assertThatThrownBy(() -> evidence.export(pack)).isInstanceOf(BusyException.class);
+
+    slow.close();
+    evidence.export(pack).close();
+    slower.close();
+  }
+
+  @Test
+  void anEarlierProposalOfTheSameVersionIsKept() throws IOException {
+    proposals.save(TASK, 1, Map.of(first.decisionId() + ".dmn", STORED_DMN, "GRADUATION.md", "the second report"));
+
+    Map<String, String> files = unzip(evidence.pack(TASK, 1));
+
+    String folder = "understudy-evidence-" + TASK.slug() + "-v1/";
+    assertThat(files.get(folder + "GRADUATION.md")).isEqualTo("the second report");
+    assertThat(files.get(folder + "earlier-proposals/1/GRADUATION.md")).isEqualTo(REPORT);
+    assertThat(proposals.load(TASK, 1)).hasSize(2).containsEntry("GRADUATION.md", "the second report");
+  }
+
+  @Test
   void aMissingChallengerOrVersionIsNotFound() {
     assertThatThrownBy(() -> evidence.pack(TASK, 3))
         .isInstanceOf(NotFoundException.class)
@@ -239,7 +267,10 @@ class EvidenceServiceTest {
 
   private Map<String, String> unzip(EvidencePack pack) throws IOException {
     ByteArrayOutputStream out = new ByteArrayOutputStream();
-    evidence.write(pack, out);
+    try (EvidenceService.Export export = evidence.export(pack)) {
+      export.sendTo(out);
+      assertThat(export.size()).isEqualTo(out.size());
+    }
     Map<String, String> files = new LinkedHashMap<>();
     try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(out.toByteArray()), UTF_8)) {
       for (ZipEntry entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {

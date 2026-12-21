@@ -15,8 +15,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * The evidence pack of a task's challenger, for audits. The pack is checked to exist first, so a
- * missing challenger is an ordinary 404; then it is streamed straight into the response, because
- * it holds every prediction the challenger ever made.
+ * missing challenger is an ordinary 404; then it is written to a temporary file and sent from there,
+ * because it holds every prediction the challenger ever made.
  */
 @RestController
 @RequestMapping("/api/tasks")
@@ -37,9 +37,12 @@ public class EvidenceController {
       throws IOException {
     TaskRef ref = TaskRef.parse(task);
     EvidencePack pack = version == null ? evidence.pack(ref) : evidence.pack(ref, version);
-    response.setContentType("application/zip");
-    response.setHeader(HttpHeaders.CONTENT_DISPOSITION,
-        ContentDisposition.attachment().filename(pack.fileName()).build().toString());
-    evidence.write(pack, response.getOutputStream());
+    try (EvidenceService.Export export = evidence.export(pack)) {
+      response.setContentType("application/zip");
+      response.setContentLengthLong(export.size());
+      response.setHeader(HttpHeaders.CONTENT_DISPOSITION,
+          ContentDisposition.attachment().filename(pack.fileName()).build().toString());
+      export.sendTo(response.getOutputStream());
+    }
   }
 }

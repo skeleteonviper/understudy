@@ -24,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -218,6 +219,13 @@ public class GraduationService {
   /** The evidence report of a challenger's graduation proposal; empty when it was never graduated. */
   public Optional<String> report(Challenger challenger) {
     return proposals.file(challenger.task(), challenger.version(), GraduationProposal.REPORT_FILE);
+  }
+
+  /** The proposals of a challenger that a later one took the place of, oldest first, each as file name to content. */
+  public List<Map<String, String>> earlierProposals(Challenger challenger) {
+    int latest = proposals.latestRevision(challenger.task(), challenger.version());
+    return IntStream.range(1, latest)
+        .mapToObj(revision -> proposals.load(challenger.task(), challenger.version(), revision)).toList();
   }
 
   private GraduationProposal graduate(Challenger challenger, TaskPolicy policy) {
