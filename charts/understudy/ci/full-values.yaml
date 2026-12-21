@@ -25,6 +25,10 @@ tasks:
     element-id: approve-refund
     inputs: [amount, reason, customerSegment, ordersLastYear]
     outcome: refundApproved
+  - process-id: refund-request
+    element-id: choose-refund
+    inputs: [amount]
+    outcomes: [refundApproved, refundKind]
 config:
   understudy:
     graduation:
@@ -74,6 +78,20 @@ ingress:
   tls:
     - secretName: understudy-tls
       hosts: [understudy.example.com]
+networkPolicy:
+  enabled: true
+  from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: ingress-nginx
+  egress:
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 443
+          protocol: TCP
+        - port: 5432
+          protocol: TCP
 autoscaling:
   enabled: true
   minReplicas: 2
