@@ -37,6 +37,8 @@ understudy:
     # "basic": HTTP Basic with the user above plus understudy.security.users. "oidc": sign-in through an
     # OpenID Connect provider (spring.security.oauth2.*), roles from understudy.security.oidc.
     mode: ${UNDERSTUDY_SECURITY_MODE:basic}
+    # With the default password only this machine can reach Understudy; true lifts that. See docker-compose.yaml.
+    allow-default-password: ${UNDERSTUDY_ALLOW_DEFAULT_PASSWORD:false}
 
   # Optional: blank the inputs and the person of decisions closed longer ago than this, e.g. P365D.
   retention: ${UNDERSTUDY_RETENTION:}

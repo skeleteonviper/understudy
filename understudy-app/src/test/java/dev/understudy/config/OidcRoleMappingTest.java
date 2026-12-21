@@ -2,6 +2,7 @@ package dev.understudy.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -20,7 +21,7 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 class OidcRoleMappingTest {
 
   private static final OidcRoleMapping GROUPS = new OidcRoleMapping(new UnderstudySecurityProperties.Oidc(
-      "groups", Set.of("understudy-viewers"), Set.of("understudy-operators"), "preferred_username"));
+      "groups", Set.of("understudy-viewers"), Set.of("understudy-operators"), "preferred_username", Duration.ofHours(8)));
 
   @Test
   void signedInPersonGetsTheRolesTheirGroupsGrantAndKeepsTheirOtherAuthorities() {
@@ -57,7 +58,7 @@ class OidcRoleMappingTest {
   @Test
   void aClaimNamedLikeAUrlIsReadAsIsBeforeItIsReadAsAPath() {
     OidcRoleMapping namespaced = new OidcRoleMapping(new UnderstudySecurityProperties.Oidc(
-        "https://understudy.example.com/roles", Set.of(), Set.of("operator"), "preferred_username"));
+        "https://understudy.example.com/roles", Set.of(), Set.of("operator"), "preferred_username", Duration.ofHours(8)));
 
     JwtAuthenticationToken token = namespaced.authentication(jwt(Map.of(
         "https://understudy.example.com/roles", List.of("operator"))));

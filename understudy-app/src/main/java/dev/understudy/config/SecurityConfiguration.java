@@ -2,7 +2,10 @@ package dev.understudy.config;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -47,14 +50,32 @@ public class SecurityConfiguration {
   private static final String OPERATOR = Role.OPERATOR.name();
 
   /**
-   * A state-changing request that a browser reports (Fetch Metadata) as started by another site.
-   * Clients other than browsers send no {@code Sec-Fetch-Site} header and are not affected.
+   * A state-changing request that a browser reports as started by another site, with Fetch Metadata or, where the
+   * browser sends none (over plain HTTP, or an old one), with the {@code Origin} header. Clients other than browsers
+   * send neither and are not affected.
    */
   private static final RequestMatcher CROSS_SITE_CHANGE = request -> {
+    if (SAFE_METHODS.contains(request.getMethod())) {
+      return false;
+    }
     String site = request.getHeader("Sec-Fetch-Site");
-    return !SAFE_METHODS.contains(request.getMethod())
-        && site != null && !"same-origin".equals(site) && !"none".equals(site);
+    String origin = request.getHeader("Origin");
+    return site != null ? !"same-origin".equals(site) && !"none".equals(site)
+        : origin != null && !isOwn(origin, request);
   };
+
+  /** Whether the origin is the host the browser asked, which a proxy may have moved to {@code X-Forwarded-Host}. */
+  private static boolean isOwn(String origin, HttpServletRequest request) {
+    String host = withoutDefaultPort(origin.replaceFirst("^https?://", ""));
+    Stream<String> forwarded = Collections.list(request.getHeaders("X-Forwarded-Host")).stream()
+        .flatMap(hosts -> Arrays.stream(hosts.split(",")));
+    return Stream.concat(Stream.ofNullable(request.getHeader("Host")), forwarded)
+        .anyMatch(own -> withoutDefaultPort(own.trim()).equalsIgnoreCase(host));
+  }
+
+  private static String withoutDefaultPort(String host) {
+    return host.replaceFirst(":(80|443)$", "");
+  }
 
   /** The mode is read first, so a mistyped mode fails startup with a binding error that names it. */
   @Bean
@@ -68,7 +89,7 @@ public class SecurityConfiguration {
         .authorizeHttpRequests(requests -> requests
             .requestMatchers(CROSS_SITE_CHANGE).denyAll()
             .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
-            .requestMatchers("/error").permitAll()
+            .requestMatchers("/error", "/signed-out.html").permitAll()
             // Any signed-in account may ask who it is, so the dashboard can explain a missing role.
             .requestMatchers(HttpMethod.GET, "/api/me").authenticated()
             // Generic on purpose: new endpoints are covered by their method, without touching this list.

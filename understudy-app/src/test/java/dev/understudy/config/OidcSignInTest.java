@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -24,6 +25,7 @@ import dev.understudy.scorecard.ScorecardService;
 import dev.understudy.support.ApiSlice;
 import dev.understudy.support.Fixtures;
 import jakarta.servlet.http.Cookie;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +37,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
@@ -90,6 +93,7 @@ class OidcSignInTest {
           .tokenUri("https://login.example.com/realms/camunda/protocol/openid-connect/token")
           .jwkSetUri("https://login.example.com/realms/camunda/protocol/openid-connect/certs")
           .userNameAttributeName("sub")
+          .providerConfigurationMetadata(Map.of("end_session_endpoint", "https://login.example.com/logout"))
           .build());
     }
 
@@ -107,6 +111,7 @@ class OidcSignInTest {
 
   @Autowired private WebApplicationContext context;
   @Autowired private ScorecardService scorecards;
+  @Autowired private ClientRegistrationRepository clients;
   @Autowired private ChallengerService challengers;
   @Autowired private GraduationService graduation;
   private MockMvc mvc;
@@ -199,6 +204,37 @@ class OidcSignInTest {
     mvc.perform(post(TASK_PATH + "/challengers").with(person("OPERATOR"))
             .cookie(token).header("X-XSRF-TOKEN", token.getValue()))
         .andExpect(status().isCreated());
+  }
+
+  @Test
+  void signingOutEndsTheSessionHereAndAtTheProvider() throws Exception {
+    Cookie token = mvc.perform(get("/api/me").with(person("VIEWER"))).andReturn().getResponse().getCookie("XSRF-TOKEN");
+    MockHttpSession session = new MockHttpSession();
+
+    mvc.perform(post("/logout").session(session).cookie(token).header("X-XSRF-TOKEN", token.getValue())
+            .with(person("VIEWER").clientRegistration(clients.findByRegistrationId("keycloak"))))
+        .andExpect(status().isNoContent())
+        .andExpect(header().string(HttpHeaders.LOCATION, startsWith("https://login.example.com/logout?id_token_hint=")));
+    assertThat(session.isInvalid()).isTrue();
+    mvc.perform(get("/signed-out.html")).andExpect(status().isOk());
+  }
+
+  @Test
+  void anOldSessionEndsHoweverActiveItIs() throws Exception {
+    mvc.perform(get("/api/me").session(sessionOf(Duration.ofHours(7))).with(person("VIEWER"))).andExpect(status().isOk());
+
+    MockHttpSession old = sessionOf(Duration.ofHours(9));
+    mvc.perform(get("/api/me").session(old));
+    assertThat(old.isInvalid()).isTrue();
+  }
+
+  private static MockHttpSession sessionOf(Duration age) {
+    return new MockHttpSession() {
+      @Override
+      public long getCreationTime() {
+        return Instant.now().minus(age).toEpochMilli();
+      }
+    };
   }
 
   @Test

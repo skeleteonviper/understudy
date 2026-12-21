@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -16,6 +17,8 @@ import org.springframework.validation.annotation.Validated;
  * @param mode {@code basic} (default): HTTP Basic with {@code spring.security.user} as operator plus
  *     {@link #users()}; {@code oidc}: dashboard sign-in through an OpenID Connect provider and bearer
  *     JWTs for the API, configured with the standard {@code spring.security.oauth2.*} properties
+ * @param allowDefaultPassword lets the documented default password {@code understudy} be used on a server that other
+ *     machines can reach (mode {@code basic} only)
  * @param users further HTTP Basic users (mode {@code basic} only)
  * @param oidc how roles and names are read from the provider's claims (mode {@code oidc} only)
  */
@@ -23,6 +26,7 @@ import org.springframework.validation.annotation.Validated;
 @ConfigurationProperties(prefix = "understudy.security")
 public record UnderstudySecurityProperties(
     @NotNull @DefaultValue("basic") Mode mode,
+    @DefaultValue("false") boolean allowDefaultPassword,
     @DefaultValue List<@Valid User> users,
     @Valid @DefaultValue Oidc oidc) {
 
@@ -52,10 +56,13 @@ public record UnderstudySecurityProperties(
    * @param viewerValues claim values that grant {@link Role#VIEWER}
    * @param operatorValues claim values that grant {@link Role#OPERATOR}
    * @param userNameClaim claim shown as the user's name; {@code sub} when a token lacks it
+   * @param sessionMaxAge how long after signing in to the dashboard a person has to sign in again, however active they
+   *     are; roles taken away at the provider take effect then at the latest
    */
   public record Oidc(
       @NotBlank @DefaultValue("roles") String rolesClaim,
       @DefaultValue("understudy-viewer") Set<@NotBlank String> viewerValues,
       @DefaultValue("understudy-operator") Set<@NotBlank String> operatorValues,
-      @NotBlank @DefaultValue("preferred_username") String userNameClaim) {}
+      @NotBlank @DefaultValue("preferred_username") String userNameClaim,
+      @NotNull @DefaultValue("PT8H") Duration sessionMaxAge) {}
 }

@@ -200,6 +200,16 @@ function renderAccount() {
   const role = isOperator() ? 'OPERATOR' : state.me.roles[0];
   document.getElementById('account').textContent =
     `Signed in as ${state.me.name}${role ? ` · ${ROLE_LABELS[role] ?? role}` : ''}`;
+  document.getElementById('sign-out').hidden = !csrfToken(); // mode "basic" has no session to end
+}
+
+async function signOut() {
+  try {
+    const response = await api('/logout', { method: 'POST' });
+    window.location.assign(response.headers.get('Location') ?? '/');
+  } catch (error) {
+    showError(error);
+  }
 }
 
 function renderTasks() {
@@ -772,6 +782,7 @@ function select(id) {
   refresh();
 }
 
+document.getElementById('sign-out').addEventListener('click', signOut);
 window.addEventListener('hashchange', () => {
   const id = selectionFromHash();
   if (id && id !== state.selected) {
