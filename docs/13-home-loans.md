@@ -36,13 +36,13 @@ Download the register as CSV from the [data browser](https://ffiec.cfpb.gov/data
 ```bash
 docker compose -f docker/docker-compose.yaml up -d
 mvn package
-java -jar understudy-app/target/understudy-app-0.5.0.jar
+java -jar understudy-app/target/understudy-app-0.6.0-SNAPSHOT.jar
 ```
 
 In a second terminal:
 
 ```bash
-java -jar understudy-bank/target/understudy-bank-0.5.0.jar --branch.register=state_VT.csv
+java -jar understudy-bank/target/understudy-bank-0.6.0-SNAPSHOT.jar --branch.register=state_VT.csv
 ```
 
 Send five applications, as often as you like, and follow them in Operate:
