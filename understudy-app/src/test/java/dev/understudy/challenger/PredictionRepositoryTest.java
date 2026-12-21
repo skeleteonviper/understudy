@@ -91,7 +91,7 @@ class PredictionRepositoryTest {
     predictions.score(4, APPROVE);
 
     // the window of two holds tasks 4 and 2: task 3 is not confident, task 1 is older
-    assertThat(predictions.recentConfidentStats(challengerId, 0.9, 2)).isEqualTo(new AgreementStats(2, 0, 2, 2, 2));
+    assertThat(predictions.recentConfidentStats(challengerId, 0.9, 2, Instant.EPOCH)).isEqualTo(new AgreementStats(2, 0, 2, 2, 2));
   }
 
   @Test

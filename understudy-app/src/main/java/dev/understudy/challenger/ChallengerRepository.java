@@ -1,6 +1,7 @@
 package dev.understudy.challenger;
 
 import dev.understudy.challenger.Challenger.Pause;
+import dev.understudy.config.CurrentUser.Actor;
 import dev.understudy.config.CurrentUser;
 import dev.understudy.domain.ConflictException;
 import dev.understudy.domain.TaskRef;
@@ -204,25 +205,33 @@ public class ChallengerRepository {
   }
 
   private void recordStatusChange(long challengerId, ChallengerStatus from, ChallengerStatus to, String reason, Instant at) {
+    Actor by = CurrentUser.actor();
     jdbc.sql("""
-            INSERT INTO challenger_status_change (challenger_id, from_status, status, reason, changed_at, changed_by)
-            VALUES (:challenger, :from, :to, :reason, :at, :by)""")
+            INSERT INTO challenger_status_change
+              (challenger_id, from_status, status, reason, changed_at, changed_by, changed_by_id)
+            VALUES (:challenger, :from, :to, :reason, :at, :by, :byId)""")
         .param("challenger", challengerId)
         .param("from", from == null ? null : from.name())
         .param("to", to.name())
         .param("reason", reason)
         .param("at", Timestamp.from(at))
-        .param("by", CurrentUser.name())
+        .param("by", by.name())
+        .param("byId", by.id())
         .update();
   }
 
-  /** Who brought the challenger into its present status; pauses do not count. */
-  public Optional<String> statusChangedBy(Challenger challenger) {
-    return jdbc.sql("SELECT changed_by FROM challenger_status_change WHERE challenger_id = :id"
+  /** Who brought the challenger into its present status; pauses and deployments do not count. */
+  public Optional<Actor> statusChangedBy(Challenger challenger) {
+    return jdbc.sql("SELECT changed_by, changed_by_id FROM challenger_status_change WHERE challenger_id = :id"
             + " AND from_status IS DISTINCT FROM status ORDER BY id DESC LIMIT 1")
         .param("id", challenger.id())
-        .query((row, index) -> Optional.ofNullable(row.getString("changed_by")))
-        .single();
+        .query((row, index) -> new Actor(row.getString("changed_by"), row.getString("changed_by_id")))
+        .optional();
+  }
+
+  /** Adds an event that leaves the status as it is, e.g. a deployment, to the status history. */
+  public void recordEvent(Challenger challenger, String event) {
+    recordStatusChange(challenger.id(), challenger.status(), challenger.status(), truncate(event), now());
   }
 
   /** Microseconds: the precision PostgreSQL and H2 store, so a returned challenger equals its reloaded self. */

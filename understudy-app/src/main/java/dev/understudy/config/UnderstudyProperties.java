@@ -222,7 +222,8 @@ public record UnderstudyProperties(
    *     decisions still allows, with 95% certainty. This is what makes a small sample insufficient
    * @param minRuleDecisions checked decisions each single rule needs before it may decide on its own
    * @param processCheckInterval how often Understudy checks whether another version of a graduated process was deployed
-   * @param fourEyes whether another person than the one who graduated a challenger must deploy it
+   * @param fourEyes whether critical steps need two people: whoever graduates a challenger may not deploy it or confirm
+   *     a changed process, and whoever demoted it or reviewed its evidence since may not graduate it again
    * @param minShadowDecisions confident shadow predictions needed before graduation is allowed
    * @param humanSampleRate share of confident cases still sent to people after graduation (audit)
    * @param demotionThreshold a graduated task is demoted when sampled agreement falls below this

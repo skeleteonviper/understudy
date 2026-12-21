@@ -1,6 +1,7 @@
 package dev.understudy.challenger;
 
 import dev.understudy.capture.ObservationRepository;
+import dev.understudy.config.CurrentUser.Actor;
 import dev.understudy.config.CurrentUser;
 import dev.understudy.config.UnderstudyProperties;
 import dev.understudy.config.UnderstudyProperties.Graduation;
@@ -163,10 +164,15 @@ public class ChallengerService {
     return predictions.stats(challenger.id(), properties.graduation().minConfidence());
   }
 
-  /** Agreement over the most recent confident decisions people checked: the drift window. */
+  /**
+   * Agreement over the most recent confident decisions people checked: the drift window. After a demotion it starts
+   * empty, because decisions from before it, reviewed or not, cannot show that the cause is gone.
+   */
   public AgreementStats recentStats(Challenger challenger) {
     Graduation graduation = properties.graduation();
-    return predictions.recentConfidentStats(challenger.id(), graduation.minConfidence(), graduation.driftWindow());
+    Instant after = challenger.status() == ChallengerStatus.DEMOTED ? challenger.statusChangedAt() : Instant.EPOCH;
+    return predictions.recentConfidentStats(
+        challenger.id(), graduation.minConfidence(), graduation.driftWindow(), after);
   }
 
   /** What still stands between the challenger and graduation; nothing when it is ready. */
@@ -216,7 +222,7 @@ public class ChallengerService {
       AgreementStats recent = recentStats(challenger);
       if (recent.confident() < graduation.driftWindow()
           || recent.confidentAgreement() < graduation.agreementThreshold()) {
-        blockers.add("demoted: the last %d confident decisions must reach the %s threshold (now %d at %s)"
+        blockers.add("demoted: the last %d confident decisions since then must reach the %s threshold (now %d at %s)"
             .formatted(graduation.driftWindow(), percent(graduation.agreementThreshold()),
                 recent.confident(), percent(recent.confidentAgreement())));
       }
@@ -257,14 +263,18 @@ public class ChallengerService {
     String person = predictions.disagreeingPerson(challenger.id(), userTaskKey)
         .orElseThrow(() -> new NotFoundException("Challenger v%d of %s has no disagreement on user task %d"
             .formatted(challenger.version(), task, userTaskKey)));
-    String reviewer = CurrentUser.name();
-    if (reviewer.equals(person)) {
-      throw new ConflictException("%s took this decision; another person must review it".formatted(reviewer));
+    Actor reviewer = CurrentUser.actor();
+    if (CurrentUser.is(person)) {
+      throw new ConflictException("%s took this decision; another person must review it".formatted(reviewer.name()));
+    }
+    if (person.isBlank() && properties.graduation().fourEyes()) {
+      throw new ConflictException(("Camunda named nobody for user task %d, so nobody can be shown to be a second person; "
+          + "assign the task before it is completed").formatted(userTaskKey));
     }
     if (!predictions.review(challenger.id(), userTaskKey, review, note, reviewer)) {
       throw new ConflictException("The disagreement on user task %d is already reviewed".formatted(userTaskKey));
     }
-    log.info("{} reviewed the disagreement on user task {} of {}: {} was right", reviewer, userTaskKey, task, review);
+    log.info("{} reviewed the disagreement on user task {} of {}: {} was right", reviewer.name(), userTaskKey, task, review);
   }
 
   /** Whether another language model or other questions now produce its text inputs: its evidence is then void. */
@@ -332,9 +342,19 @@ public class ChallengerService {
     }
   }
 
-  /** Who brought the challenger into its present status, e.g. who graduated it. */
-  public Optional<String> statusChangedBy(Challenger challenger) {
-    return challengers.statusChangedBy(challenger);
+  /** Whether the signed-in person brought the challenger into its present status, e.g. graduated it. */
+  public boolean statusChangedByCurrentUser(Challenger challenger) {
+    return challengers.statusChangedBy(challenger).filter(Actor::isCurrentUser).isPresent();
+  }
+
+  /** Whether the signed-in person reviewed any of its disagreements since it came into its present status. */
+  public boolean reviewedByCurrentUser(Challenger challenger) {
+    return predictions.reviewersSince(challenger.id(), challenger.statusChangedAt()).stream().anyMatch(Actor::isCurrentUser);
+  }
+
+  /** Adds an event that is no change of status, e.g. a deployment, with the signed-in person to the history. */
+  public void recordEvent(Challenger challenger, String event) {
+    challengers.recordEvent(challenger, event);
   }
 
   /**

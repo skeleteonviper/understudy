@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import dev.understudy.capture.ObservationRepository;
 import dev.understudy.capture.TaskEvent;
 import dev.understudy.capture.TaskEvent.Lifecycle;
+import dev.understudy.config.UnderstudyProperties.Graduation;
 import dev.understudy.config.UnderstudyProperties;
 import dev.understudy.config.UnderstudyProperties.TaskPolicy;
 import dev.understudy.domain.ConflictException;
@@ -22,12 +23,16 @@ import dev.understudy.support.Replicas;
 import dev.understudy.support.Replicas.Outcome;
 import dev.understudy.support.TestDatabase;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
 /** The challenger lifecycle rules, run against the real schema. */
 class ChallengerServiceTest {
@@ -45,6 +50,7 @@ class ChallengerServiceTest {
 
   @AfterEach
   void close() {
+    SecurityContextHolder.clearContext();
     database.close();
   }
 
@@ -194,6 +200,67 @@ class ChallengerServiceTest {
     assertThat(challengers.disagreements(challenger, 10)).extracting(Disagreement::userTaskKey).containsExactly(101L, 100L);
     assertThatThrownBy(() -> challengers.review(TASK, 100, Review.PERSON, "changed my mind"))
         .isInstanceOf(ConflictException.class).hasMessageContaining("already reviewed");
+  }
+
+  @Test
+  void aReviewerIsNoSecondPersonForTheirOwnDecisionHoweverTheNameIsWritten() {
+    decideClaims(40);
+    Challenger challenger = challengers.train(TASK);
+    disagreement(challenger, 100, "Dana@Example.com");
+    signedIn("subject-1", "dana", "dana@example.com");
+
+    assertThatThrownBy(() -> challengers.review(TASK, 100, Review.CHALLENGER, "mine"))
+        .isInstanceOf(ConflictException.class).hasMessageContaining("another person must review it");
+  }
+
+  @Test
+  void fourEyesNeedsToKnowWhoDecided() {
+    decideClaims(40);
+    Challenger challenger = challengers.train(TASK);
+    disagreement(challenger, 100, "");
+    UnderstudyProperties plain = Fixtures.properties();
+    ChallengerService strict = new ChallengerService(
+        new ChallengerRepository(database.jdbc(), database.json()), predictions, observations,
+        new UnderstudyProperties(plain.workers(), plain.tasks(), plain.learning(),
+            new Graduation(0.9, 0.95, 10, 0.05, 0.9, 10, 0.7, 1, true, Duration.ofSeconds(30)), plain.reader(), plain.git()),
+        Fixtures.metrics(registry));
+
+    assertThatThrownBy(() -> strict.review(TASK, 100, Review.CHALLENGER, "wrong"))
+        .isInstanceOf(ConflictException.class).hasMessageContaining("named nobody");
+    challengers.review(TASK, 100, Review.CHALLENGER, "wrong");
+  }
+
+  @Test
+  void onlyDecisionsMadeAfterADemotionCanUndoIt() {
+    decideClaims(40);
+    Challenger challenger = challengers.train(TASK);
+    shadowDecisions(challenger, 1, 20, APPROVE);
+    challengers.markGraduated(challenger);
+    disagreement(challenger, 100, "erin");
+    signedIn("subject-1", "dana", "dana@example.com");
+    Challenger demoted = challengers.demote(TASK, "manual");
+    challengers.review(TASK, 100, Review.CHALLENGER, "erin was wrong");
+
+    assertThat(challengers.recentStats(demoted).confident()).isZero();
+    assertThat(challengers.readiness(demoted).blockers()).containsExactly(
+        "demoted: the last 10 confident decisions since then must reach the 95.0% threshold (now 0 at 0.0%)");
+
+    shadowDecisions(challenger, 200, 10, APPROVE);
+    assertThat(challengers.readiness(demoted).ready()).isTrue();
+
+    assertThat(challengers.statusChangedByCurrentUser(demoted)).isTrue();
+    assertThat(challengers.reviewedByCurrentUser(demoted)).isTrue();
+    signedIn("subject-1", "dana-renamed", "new@example.com");
+    assertThat(challengers.statusChangedByCurrentUser(demoted)).as("the same account").isTrue();
+    assertThat(challengers.reviewedByCurrentUser(demoted)).isTrue();
+    signedIn("subject-2", "erin", "erin@example.com");
+    assertThat(challengers.statusChangedByCurrentUser(demoted)).isFalse();
+    assertThat(challengers.reviewedByCurrentUser(demoted)).isFalse();
+  }
+
+  private static void signedIn(String subject, String name, String email) {
+    Jwt token = Jwt.withTokenValue("token").header("alg", "none").subject(subject).claim("email", email).build();
+    SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(token, List.of(), name));
   }
 
   @Test

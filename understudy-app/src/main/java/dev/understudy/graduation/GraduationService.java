@@ -157,7 +157,7 @@ public class GraduationService {
           .formatted(challenger.version(), task, challenger.status()));
     }
     if (properties.graduation().fourEyes()
-        && challengers.statusChangedBy(challenger).filter(CurrentUser.name()::equals).isPresent()) {
+        && challengers.statusChangedByCurrentUser(challenger)) {
       throw new ConflictException("%s graduated challenger v%d of %s; another person must deploy it"
           .formatted(CurrentUser.name(), challenger.version(), task));
     }
@@ -190,8 +190,9 @@ public class GraduationService {
                     "process", process.getBpmnProcessId(), process.getVersion(), process.getProcessDefinitionKey())))
         .toList();
     approveForOtherTasks(task, ProcessModel.of(latest.xml()), ProcessModel.of(proposedXml));
-    log.info("Deployed graduation of {} (challenger v{}) as deployment {}: {}",
-        task, challenger.version(), event.getKey(), resources);
+    log.info("{} deployed the graduation of {} (challenger v{}) as deployment {}: {}",
+        CurrentUser.name(), task, challenger.version(), event.getKey(), resources);
+    challengers.recordEvent(challenger, "deployed as deployment " + event.getKey());
     return new Deployment(event.getKey(), resources);
   }
 
@@ -254,6 +255,12 @@ public class GraduationService {
    * the process of today, so that is the one approved now.
    */
   private GraduationProposal regraduate(Challenger challenger) {
+    if (properties.graduation().fourEyes()
+        && (challengers.statusChangedByCurrentUser(challenger) || challengers.reviewedByCurrentUser(challenger))) {
+      throw new ConflictException(("%s demoted challenger v%d of %s or reviewed its evidence since; another person must "
+          + "graduate it again, because its processes are deployed and it decides at once")
+          .formatted(CurrentUser.name(), challenger.version(), challenger.task()));
+    }
     ProcessModel today = ProcessModel.of(definitions.latestXml(challenger.task()));
     transactions.executeWithoutResult(status -> {
       challengers.markGraduated(challenger);
@@ -295,6 +302,10 @@ public class GraduationService {
     Challenger challenger = current(task);
     if (challenger.pause() == null) {
       throw new ConflictException("Challenger v%d of %s is not paused".formatted(challenger.version(), task));
+    }
+    if (properties.graduation().fourEyes() && challengers.statusChangedByCurrentUser(challenger)) {
+      throw new ConflictException("%s graduated challenger v%d of %s; another person must confirm the changed process"
+          .formatted(CurrentUser.name(), challenger.version(), task));
     }
     ProcessDefinitionSource.Deployed latest = definitions.latest(task, null);
     if (latest.version() != processVersion) {
@@ -354,6 +365,10 @@ public class GraduationService {
           "Challenger v%d of %s cannot be exported as DMN".formatted(challenger.version(), challenger.task()),
           List.of(inexpressible.getMessage()));
     }
+  }
+
+  void recordPullRequest(Challenger challenger, String url) {
+    challengers.recordEvent(challenger, "opened as pull request " + url);
   }
 
   Challenger current(TaskRef task) {
