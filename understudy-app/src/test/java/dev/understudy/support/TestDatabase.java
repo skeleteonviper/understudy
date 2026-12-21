@@ -1,8 +1,10 @@
 package dev.understudy.support;
 
 import java.util.UUID;
+import java.util.function.Function;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.configuration.FluentConfiguration;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -33,7 +35,14 @@ public final class TestDatabase implements AutoCloseable {
   private final SingleConnectionDataSource dataSource;
   private final JsonMapper json = JsonMapper.builder().build();
 
+  private final Function<String, Flyway> flyway;
+
   public TestDatabase() {
+    this("latest");
+  }
+
+  /** @param version the schema of an older Understudy version, which {@link #upgrade()} then brings up to date */
+  public TestDatabase(String version) {
     String name = "test_" + UUID.randomUUID().toString().replace('-', '_');
     if (POSTGRES) {
       PostgreSQLContainer postgres = SharedPostgres.CONTAINER;
@@ -47,11 +56,15 @@ public final class TestDatabase implements AutoCloseable {
     }
     // The single connection also keeps the in-memory H2 database alive until close().
     dataSource = new SingleConnectionDataSource(url, user, password, true);
-    if (POSTGRES) {
-      Flyway.configure().dataSource(dataSource).schemas(name).load().migrate();
-    } else {
-      Flyway.configure().dataSource(dataSource).load().migrate();
-    }
+    flyway = target -> {
+      FluentConfiguration configuration = Flyway.configure().dataSource(dataSource).target(target);
+      return (POSTGRES ? configuration.schemas(name) : configuration).load();
+    };
+    flyway.apply(version).migrate();
+  }
+
+  public void upgrade() {
+    flyway.apply("latest").migrate();
   }
 
   /** One shared connection: what most repository tests need. */
